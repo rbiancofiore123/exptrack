@@ -1,0 +1,56 @@
+-- Splitpot schema. Run once in Supabase: SQL Editor > New query > Run.
+-- The group id is the tenant id: every row belongs to one group.
+create table groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  base text not null check (base in ('EUR','PLN')),
+  members jsonb not null default '[]'
+);
+create table access (
+  group_id uuid not null references groups(id) on delete cascade,
+  email text not null check (email = lower(email)),
+  primary key (group_id, email)
+);
+create table expenses (
+  group_id uuid not null references groups(id) on delete cascade,
+  id text not null,
+  data jsonb not null,
+  primary key (group_id, id)
+);
+
+-- security definer: reads access without triggering its own policy
+create function is_member(gid uuid) returns boolean
+language sql stable security definer set search_path = public as
+$$ select exists (select 1 from access where group_id = gid and email = lower(auth.jwt() ->> 'email')) $$;
+
+-- creates a group and gives its creator access in one step
+create function create_group(p_name text, p_base text, p_members jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare gid uuid; me text := lower(auth.jwt() ->> 'email');
+begin
+  if me is null then raise exception 'Sign in first'; end if;
+  insert into groups (name, base, members) values (p_name, p_base, p_members) returning id into gid;
+  insert into access values (gid, me);
+  return gid;
+end $$;
+
+alter table groups enable row level security;
+alter table access enable row level security;
+alter table expenses enable row level security;
+
+create policy groups_read   on groups for select to authenticated using (is_member(id));
+create policy groups_update on groups for update to authenticated using (is_member(id)) with check (is_member(id));
+create policy groups_delete on groups for delete to authenticated using (is_member(id));
+create policy access_read   on access for select to authenticated using (is_member(group_id));
+create policy access_add    on access for insert to authenticated with check (is_member(group_id));
+create policy expenses_all  on expenses for all to authenticated using (is_member(group_id)) with check (is_member(group_id));
+
+revoke all on groups, access, expenses from anon;
+grant select, update, delete on groups to authenticated;
+grant select, insert on access to authenticated;
+grant select, insert, update, delete on expenses to authenticated;
+revoke execute on function create_group(text,text,jsonb), is_member(uuid) from public, anon;
+grant execute on function create_group(text,text,jsonb), is_member(uuid) to authenticated;
+
+-- live updates
+alter publication supabase_realtime add table groups, access, expenses;

@@ -1,0 +1,37 @@
+# Splitpot
+
+Shared expense splitting in EUR and PLN. Static site (GitHub Pages) + Supabase.
+
+## Setup
+
+1. **Supabase project**: create one at supabase.com (free tier), in an EU region.
+2. **Database**: SQL Editor > New query, paste `schema.sql`, Run.
+3. **Keys**: copy the Project URL and the *publishable* key into `config.js`.
+4. **GitHub**: create a public repository, upload all these files.
+   Then Settings > Pages > Deploy from a branch > `main`, `/ (root)`.
+5. **Redirect**: in Supabase, Authentication > URL Configuration, set Site URL to
+   your Pages address (`https://<user>.github.io/<repo>/`) and add it to Redirect URLs too.
+6. **Email sender**: Authentication > SMTP settings. Without this, Supabase only
+   emails your own team members, 2 messages per hour.
+   A simple option for a PoC is Gmail: turn on 2-Step Verification, create an
+   App Password, then use host `smtp.gmail.com`, port `465`, your Gmail address
+   as user and sender, and the App Password as password.
+   (Brevo or Resend also work.) The SMTP password goes only into Supabase.
+
+## Use
+
+Sign in with your email, create a group, tap **Invite**, enter the other
+person's email, and send them the site link.
+
+## Security
+
+- Row-level security limits each signed-in user to groups listed for their email.
+- Every row carries `group_id` (the tenant id).
+- Anyone in a group can edit, invite others and delete the group.
+- Anyone who finds the site can sign up and create their own groups; they cannot
+  see yours.
+
+## Test before real use
+
+Sign in as two different emails, check that an expense added by one shows for the
+other, and that a third email sees nothing.
