@@ -1,6 +1,9 @@
 const DEF_RATE=4.4383, KEY="splitpot-rate";
 const $=s=>document.querySelector(s);
-function h(tag,attrs={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k.startsWith("on"))e[k]=v;else if(v!==false&&v!=null)e.setAttribute(k,v===true?"":v)}e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
+function h(tag,attrs={},...kids){const e=document.createElement(tag);
+ /* inputs never offer saved entries or autocorrect, unless asked (the sign-in email keeps its own autocomplete) */
+ if(tag==="input"){e.setAttribute("autocomplete","off");e.setAttribute("autocorrect","off");e.setAttribute("autocapitalize","off");e.spellcheck=false}
+ for(const[k,v]of Object.entries(attrs)){if(k.startsWith("on"))e[k]=v;else if(v!==false&&v!=null)e.setAttribute(k,v===true?"":v)}e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
 const uid=()=>Math.random().toString(36).slice(2,10);
 /* fx = PLN per 1 unit of each currency (from NBP table A). favs and edited stay on this device. */
 let S={groups:[],fx:{EUR:DEF_RATE,PLN:1},favs:["EUR","PLN"],edited:[],rateDate:"18 Dec 2026 (ECB)",cur:null},me="",msg="",db=null;
@@ -59,7 +62,7 @@ function curOpts(sel,keep){const codes=Object.keys(S.fx);if(!codes.includes(keep
  const favs=S.favs.filter(c=>codes.includes(c)),rest=codes.filter(c=>!favs.includes(c)).sort();
  const opt=c=>h("option",{value:c,selected:c===keep},`${c} · ${curName(c)}`);
  sel.replaceChildren(...(favs.length?[h("optgroup",{label:"★ Favourites"},favs.map(opt))]:[]),h("optgroup",{label:"All currencies"},rest.map(opt)));sel.value=keep}
-function curPick(id,val){const sel=h("select",{id}),star=h("button",{type:"button",style:"align-self:flex-end;padding:8px 10px"});
+function curPick(id,val){const sel=h("select",{id}),star=h("button",{type:"button",style:"align-self:flex-end;padding:10px 12px;line-height:1.2"});
  const paint=()=>{const on=S.favs.includes(sel.value);star.textContent=on?"★":"☆";star.setAttribute("aria-pressed",String(on));star.setAttribute("aria-label",(on?"Remove ":"Add ")+sel.value+(on?" from favourites":" to favourites"))};
  star.onclick=()=>{const c=sel.value;S.favs=S.favs.includes(c)?S.favs.filter(x=>x!==c):[...S.favs,c];local();curOpts(sel,c);paint()};
  sel.addEventListener("change",paint);curOpts(sel,val);paint();return{sel,star}}
@@ -115,7 +118,7 @@ function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0]
   const r=old&&c===old.cur&&ratioOf(fxOf(old),c)>0?ratioOf(fxOf(old),c):ratioOf(S.fx,c);
   shownRate=Number.isFinite(r)?String(+r.toPrecision(6)):"";rate.value=shownRate};
  cur.addEventListener("change",fillRate);fillRate();
- sheet(old?"Edit expense":"Add expense",[field("What for",desc),h("div",{class:"row"},h("div",{class:"grow"},field("Amount",amt)),field("Currency",cur),pick.star),field("Category",cat),field("Note",note),field("Paid by",payer),field("Split",mode),box,h("div",{class:"mute"},"Equally: untick anyone who is not part of it."),field("Date",date),rateBox,old&&twoTap("Delete expense",()=>{dlg.close();delItem(g,old.id)})],()=>{
+ sheet(old?"Edit expense":"Add expense",[field("What for",desc),h("div",{style:"display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto;gap:8px;align-items:end"},field("Amount",amt),field("Currency",cur),pick.star),field("Category",cat),field("Note",note),field("Paid by",payer),field("Split",mode),box,h("div",{class:"mute"},"Equally: untick anyone who is not part of it."),field("Date",date),rateBox,old&&twoTap("Delete expense",()=>{dlg.close();delItem(g,old.id)})],()=>{
   const total=Math.round(parse(amt.value)*100),c=cur.value,md=mode.value,w={},raw={};
   if(!desc.value.trim())return"Say what it was for.";if(!(total>0))return"Enter an amount above zero.";
   let fx;
