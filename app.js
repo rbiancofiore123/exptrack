@@ -84,24 +84,31 @@ function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
 
 function editRate(){const r=h("input",{id:"gr",inputmode:"decimal",value:S.rate});sheet("Exchange rate",[field("PLN per 1 EUR",r),h("div",{class:"mute"},"Used for new expenses and payments. Saved expenses keep their own rate.")],()=>{const n=parse(r.value);if(!(n>0))return"Enter a number above zero.";S.rate=n;S.rateDate="set by you";msg="";save()})}
 
+const TINT=["#2a1810","#F3E6D3","#6B4A3B","#F7C7A5","#8f3f17"];
+function paidBar(g){const p=g.members.map((m,i)=>({n:m.name,c:TINT[i%TINT.length],v:g.items.filter(e=>e.type==="exp"&&e.payer===m.id).reduce((a,e)=>a+conv(e.amount,e.cur,g.base,e.rate),0)})).filter(x=>x.v>0);
+ if(!p.length)return null;
+ return h("div",{},h("div",{class:"split","aria-hidden":"true"},p.map(x=>h("i",{style:`flex:${x.v};background:${x.c}`}))),h("div",{class:"key"},p.map(x=>h("span",{},h("i",{style:"background:"+x.c}),`${x.n} paid ${fmt(x.v,g.base)}`))))}
+const day=d=>{const x=new Date(d+"T12:00");return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"numeric",month:"short"})};
 function render(){const app=$("#app"),g=G();
+ app.className="";
  const foot=h("div",{class:"mute"},h("button",{onclick:editRate},`1 EUR = ${S.rate} PLN`),h("button",{class:"on",style:"margin-left:8px",onclick:updateRate},"↻ Update rate"),` ${S.rateDate}. `,h("span",{role:"status"},msg));
  if(!me){app.replaceChildren(loginView(foot));return}
  if(!g){app.replaceChildren(h("div",{class:"hero"},h("div",{class:"big"},"Splitpot"),h("div",{},"Split costs in EUR and PLN. Shared with the people you invite.")),
   ...(S.groups.length?[h("h2",{},"Your groups")]:[h("div",{class:"card"},"No groups yet. Create one and add people by name.")]),
-  ...S.groups.map(x=>h("button",{class:"card row",style:"text-align:left",onclick:()=>{S.cur=x.id;local();render()}},h("span",{class:"grow"},h("b",{},x.name),h("div",{class:"mute"},x.members.map(m=>m.name).join(", "))),h("span",{},"›"))),
+  h("div",{class:"list"},S.groups.map(x=>h("button",{class:"card row",style:"text-align:left",onclick:()=>{S.cur=x.id;local();render()}},h("span",{class:"grow"},h("b",{},x.name),h("div",{class:"mute"},x.members.map(m=>m.name).join(", "))),h("span",{},"›")))),
   h("button",{class:"pri",onclick:newGroup},"New group"),h("button",{onclick:()=>db.auth.signOut()},"Sign out "+me),foot);return}
  const b=balances(g),s=simplify(b),other=g.base==="EUR"?"PLN":"EUR";
  const spent=g.items.filter(e=>e.type==="exp").reduce((a,e)=>a+conv(e.amount,e.cur,g.base,e.rate),0);
+ app.className="two";
  app.replaceChildren(
-  h("div",{class:"row"},h("button",{onclick:()=>{S.cur=null;local();render()}},"‹ Groups"),h("span",{class:"grow"}),h("button",{onclick:()=>people(g)},"People"),h("button",{onclick:()=>summary(g)},"Summary"),h("button",{class:"on",onclick:()=>invite(g)},"Invite")),
-  h("div",{class:"hero"},h("h1",{},g.name),h("div",{class:"big"},fmt(spent,g.base)),h("div",{},`total spent, about ${fmt(conv(spent,g.base,other,S.rate),other)}`)),
-  h("h2",{},"Balances"),h("div",{class:"card",style:"display:grid;gap:10px"},g.members.map(m=>h("div",{class:"row"},h("span",{class:"av"},m.name[0].toUpperCase()),h("span",{class:"grow"},m.name),h("span",{class:"amt "+(b[m.id]>0?"pos":b[m.id]<0?"neg":"mute")},b[m.id]>0?"gets "+fmt(b[m.id],g.base):b[m.id]<0?"owes "+fmt(-b[m.id],g.base):"settled")))),
-  h("h2",{},"Settle up"),...(s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,x.from)} → ${name(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):[h("div",{class:"card mute"},"Everyone is even.")]),
-  h("h2",{},"Activity"),...(g.items.length?[...g.items].reverse().sort((a,b)=>b.date.localeCompare(a.date)||(b.t||0)-(a.t||0)).map(e=>e.type==="pay"
-    ?h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,e.payer)} paid ${name(g,e.to)}`,h("div",{class:"mute"},`${e.date} · ${fmt(e.paid,e.paidCur)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
-    :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${e.date} · ${name(g,e.payer)} paid · for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`)),h("span",{class:"amt"},fmt(e.amount,e.cur)))):[h("div",{class:"card mute"},"No expenses yet. Add the first one below.")]),
-  foot,h("button",{class:"pri fab",onclick:()=>expense(g)},"+ Add expense"))}
+  h("div",{class:"row bar"},h("button",{onclick:()=>{S.cur=null;local();render()}},"‹ Groups"),h("span",{class:"grow"}),h("button",{onclick:()=>people(g)},"People"),h("button",{onclick:()=>summary(g)},"Summary"),h("button",{class:"on",onclick:()=>invite(g)},"Invite")),
+  h("div",{class:"col"},h("div",{class:"hero"},h("h1",{},g.name),h("div",{class:"big"},fmt(spent,g.base)),h("div",{},`total spent, about ${fmt(conv(spent,g.base,other,S.rate),other)}`),paidBar(g)),
+  h("h2",{},"Balances"),h("div",{class:"card bal",style:"display:grid;gap:12px"},g.members.map(m=>h("div",{class:"row"},h("span",{class:"av"},m.name[0].toUpperCase()),h("span",{class:"grow"},m.name),h("span",{class:"amt "+(b[m.id]>0?"pos":b[m.id]<0?"neg":"mute")},b[m.id]>0?"gets "+fmt(b[m.id],g.base):b[m.id]<0?"owes "+fmt(-b[m.id],g.base):"settled")))),
+  h("h2",{},"Settle up"),h("div",{class:"list"},s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,x.from)} pays ${name(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):h("div",{class:"card mute"},"Everyone is even."))),
+  h("div",{class:"col"},h("h2",{},"Activity"),h("div",{class:"list"},g.items.length?[...g.items].reverse().sort((a,b)=>b.date.localeCompare(a.date)||(b.t||0)-(a.t||0)).map(e=>e.type==="pay"
+    ?h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,e.payer)} paid ${name(g,e.to)}`,h("div",{class:"mute"},`${fmt(e.paid,e.paidCur)} on ${day(e.date)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
+    :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${name(g,e.payer)} paid on ${day(e.date)} for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`)),h("span",{class:"amt"},fmt(e.amount,e.cur)))):h("div",{class:"card mute"},"No expenses yet. Add the first one below.")),
+  foot),h("button",{class:"pri fab",onclick:()=>expense(g)},"+ Add expense"))}
 function loginView(foot){const i=h("input",{id:"em",type:"email",autocomplete:"email",required:true,placeholder:"name@example.com"}),note=h("div",{class:"mute",role:"status"});
  return h("div",{style:"display:grid;gap:12px"},h("div",{class:"hero"},h("div",{class:"big"},"Splitpot"),h("div",{},"Split costs in EUR and PLN.")),
   h("form",{class:"card",style:"display:grid;gap:10px",onsubmit:async ev=>{ev.preventDefault();if(!db){note.textContent="Fill in config.js first.";return}note.textContent="Sending…";

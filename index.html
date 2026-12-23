@@ -4,14 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Splitpot</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&display=swap">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F3E6D3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e140f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Splitpot">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
 /* one column, phone first: balances, then expenses; sheet dialogs for input */
-:root{--bg:#F3E6D3;--card:#FFF9F1;--fg:#3b271e;--mute:#6B4A3B;--line:#F7C7A5;--acc:#9a4a22;--pos:#3b271e;--btn:#EF8A4C;--on:#2a1810;--neg:#a8431c;--hero:#6B4A3B;--heroFg:#F3E6D3;--av:#F7C7A5;--avFg:#6B4A3B}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1e140f;--card:#2d1f18;--fg:#F3E6D3;--mute:#cdb5a3;--line:#6B4A3B;--acc:#EF8A4C;--pos:#EF8A4C;--btn:#EF8A4C;--on:#2a1810;--neg:#F7C7A5;--hero:#6B4A3B;--heroFg:#F3E6D3;--av:#C96B3A;--avFg:#1e140f;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#1e140f;--card:#2d1f18;--fg:#F3E6D3;--mute:#cdb5a3;--line:#6B4A3B;--acc:#EF8A4C;--pos:#EF8A4C;--btn:#EF8A4C;--on:#2a1810;--neg:#F7C7A5;--hero:#6B4A3B;--heroFg:#F3E6D3;--av:#C96B3A;--avFg:#1e140f;color-scheme:dark}
+:root{--bg:#F3E6D3;--card:#FFF9F1;--fg:#3b271e;--mute:#6B4A3B;--line:#F7C7A5;--acc:#9a4a22;--pos:#3b271e;--btn:#6B4A3B;--on:#F3E6D3;--neg:#a8431c;--hero:#EF8A4C;--heroFg:#2a1810;--av:#F7C7A5;--avFg:#6B4A3B}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1e140f;--card:#2d1f18;--fg:#F3E6D3;--mute:#cdb5a3;--line:#6B4A3B;--acc:#EF8A4C;--pos:#EF8A4C;--btn:#F3E6D3;--on:#2a1810;--neg:#F7C7A5;--hero:#EF8A4C;--heroFg:#2a1810;--av:#C96B3A;--avFg:#1e140f;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1e140f;--card:#2d1f18;--fg:#F3E6D3;--mute:#cdb5a3;--line:#6B4A3B;--acc:#EF8A4C;--pos:#EF8A4C;--btn:#F3E6D3;--on:#2a1810;--neg:#F7C7A5;--hero:#EF8A4C;--heroFg:#2a1810;--av:#C96B3A;--avFg:#1e140f;color-scheme:dark}
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
 #app{max-width:560px;margin:auto;padding-block:16px 96px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:12px}
@@ -38,6 +45,43 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .part{display:flex;gap:10px;align-items:center}.part input[type=checkbox]{width:20px;height:20px}.part input.v{width:110px;text-align:right}
 </style>
 <style>:root{color-scheme:light dark}body{margin:0}</style>
+<style>
+/* touch devices: iPhone, Galaxy S26 Ultra, iPad 12.9 */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-size:16px}
+button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button,select,input:not([type=checkbox]){min-height:44px;font-size:16px}
+input[type=date]{-webkit-appearance:none;appearance:none}
+#app{grid-template-columns:minmax(0,1fr);align-content:start;padding-top:max(16px,env(safe-area-inset-top,0px));padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.col{display:grid;gap:12px;align-content:start;min-width:0}
+.part{min-height:44px}.part label{align-self:stretch;display:flex;align-items:center;color:var(--fg);font-size:16px}
+.part input[type=checkbox]{width:24px;height:24px}
+dialog{max-height:88vh;max-height:88dvh;overflow:auto;overscroll-behavior:contain}
+dialog form>.row:last-child{position:sticky;bottom:-16px;background:var(--card);padding-block:10px}
+@media(max-width:599px){dialog{width:calc(100% - 16px)}}
+@media(max-width:389px){.bar{gap:6px}.bar button{padding-inline:9px}}
+@media(min-width:700px){body{font-size:17px}#app{max-width:680px;gap:16px}dialog{width:560px;padding:24px}dialog form>.row:last-child{bottom:-24px}.big{font-size:44px}}
+@media(min-width:900px){
+ #app.two{max-width:1200px;grid-template-columns:minmax(0,5fr) minmax(0,7fr);column-gap:24px}
+ #app.two>.bar{grid-column:1/-1}
+}
+</style>
+<style>
+h1,h2,.big,.amt{font-family:"Bricolage Grotesque",system-ui,sans-serif}
+h2{font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg);margin:12px 0 -2px}
+.hero{border-radius:24px;padding:22px}
+.big{font-size:48px;line-height:1.1;letter-spacing:-.02em;overflow-wrap:anywhere}
+.list{background:var(--card);border-radius:16px;overflow:hidden}
+.list>.card{width:100%;border:0;border-radius:0;background:none;padding:14px}
+.list>.card+.card{border-top:1px solid var(--line)}
+.list>button:focus-visible{outline-offset:-3px}
+.bal{border:0;border-radius:16px}
+.split{display:flex;gap:3px;height:12px;margin-top:18px;border-radius:99px;overflow:hidden}
+.split i{min-width:4px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px}
+.key span{display:flex;align-items:center;gap:6px}.key i{width:10px;height:10px;border-radius:50%}
+.fab{border-radius:99px}
+</style>
 </head>
 <body>
 <main id="app"></main>
