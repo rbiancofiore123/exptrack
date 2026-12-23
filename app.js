@@ -22,7 +22,14 @@ async function load(){const n=++seq;
 async function write(q){const{error}=await q;msg=error?"Not saved: "+error.message:"";await load();render()}
 const fresh=g=>S.groups.find(x=>x.id===g.id);
 function putItem(g,it){const old=fresh(g)?.items.find(x=>x.id===it.id);write(db.from("expenses").upsert({group_id:g.id,id:it.id,data:{...it,t:old?.t??Date.now()}}))}
-const delItem=(g,id)=>write(db.from("expenses").delete().match({group_id:g.id,id}));
+/* short-lived bar with an Undo button (used after deleting an expense or payment) */
+let toastTimer;
+function toast(text,undo){$(".toast")?.remove();clearTimeout(toastTimer);
+ const t=h("div",{class:"toast",role:"status"},h("span",{class:"grow"},text),h("button",{onclick:()=>{t.remove();clearTimeout(toastTimer);undo()}},"Undo"));
+ document.body.append(t);toastTimer=setTimeout(()=>t.remove(),8000)}
+async function delItem(g,id){const it=fresh(g)?.items.find(x=>x.id===id);
+ await write(db.from("expenses").delete().match({group_id:g.id,id}));
+ if(it&&!msg)toast(`Deleted ${it.type==="pay"?"a payment":"“"+it.desc+"”"}`,()=>write(db.from("expenses").upsert({group_id:g.id,id:it.id,data:it})))}
 function addPerson(g,m){const f=fresh(g);if(f)write(db.from("groups").update({members:[...f.members,m]}).eq("id",g.id))}
 const delGroup=g=>{S.cur=null;local();write(db.from("groups").delete().eq("id",g.id))};
 
