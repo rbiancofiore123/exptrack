@@ -5,28 +5,28 @@ function h(tag,attrs={},...kids){const e=document.createElement(tag);
  if(tag==="input"){e.setAttribute("autocomplete","off");e.setAttribute("autocorrect","off");e.setAttribute("autocapitalize","off");e.spellcheck=false}
  for(const[k,v]of Object.entries(attrs)){if(k.startsWith("on"))e[k]=v;else if(v!==false&&v!=null)e.setAttribute(k,v===true?"":v)}e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
 const uid=()=>Math.random().toString(36).slice(2,10);
-/* fx = PLN per 1 unit of each currency (from NBP table A). favs and edited stay on this device. */
-let S={groups:[],fx:{EUR:DEF_RATE,PLN:1},favs:["EUR","PLN"],edited:[],rateDate:"18 Dec 2026 (ECB)",cur:null},me="",msg="",db=null;
+/* fx = PLN per 1 unit of each currency (from NBP table A). favs stay on this device. */
+let S={groups:[],fx:{EUR:DEF_RATE,PLN:1},favs:["EUR","PLN"],rateDate:"18 Dec 2026 (ECB)",cur:null},me="",msg="",db=null;
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch{}
 /* older saves kept a single PLN-per-EUR rate in S.rate */
 if(S.rate>0)S.fx={...S.fx,EUR:S.rate};delete S.rate;
 if(!S.fx||typeof S.fx!=="object"||!(S.fx.EUR>0))S.fx={EUR:DEF_RATE};S.fx.PLN=1;
-if(!Array.isArray(S.favs))S.favs=["EUR","PLN"];if(!Array.isArray(S.edited))S.edited=[];
-const local=()=>{try{localStorage.setItem(KEY,JSON.stringify({fx:S.fx,favs:S.favs,edited:S.edited,rateDate:S.rateDate,cur:S.cur}))}catch{}};
+if(!Array.isArray(S.favs))S.favs=["EUR","PLN"];delete S.edited;
+const local=()=>{try{localStorage.setItem(KEY,JSON.stringify({fx:S.fx,favs:S.favs,rateDate:S.rateDate,cur:S.cur}))}catch{}};
 const save=()=>{local();render()};
 
 /* official NBP average rate (table A), no key needed */
 /* the whole table (about 30 currencies) is fetched on page load and when you come back to the app
-   (at most hourly; NBP publishes once a business day). Rates typed by hand are kept until the next page load. */
-let rateAt=0;const RATE_FAIL="Couldn't reach NBP, using the last rates. Tap the rate to type it in.";
+   (at most hourly; NBP publishes once a business day). */
+let rateAt=0;const RATE_FAIL="Couldn't reach NBP, using the last saved rates. You can still type a rate when adding an expense.";
 async function updateRate(){rateAt=Date.now();
  try{const res=await fetch("https://api.nbp.pl/api/exchangerates/tables/a/?format=json");if(!res.ok)throw 0;
   const t=(await res.json())[0],fx={PLN:1};
   for(const r of t.rates)if(r.code!=="XDR"&&r.mid>0)fx[r.code]=r.mid;
   if(!(fx.EUR>0))throw 0;
-  S.fx=fx;S.rateDate=`NBP, ${t.effectiveDate}`;S.edited=[];if(msg===RATE_FAIL)msg="";local()}
+  S.fx=fx;S.rateDate=`NBP, ${t.effectiveDate}`;if(msg===RATE_FAIL)msg="";local()}
  catch{rateAt=0;msg=RATE_FAIL}render()}
-const rateStale=()=>!S.edited.length&&Date.now()-rateAt>36e5;
+const rateStale=()=>Date.now()-rateAt>36e5;
 
 /* data: every row carries group_id (the tenant id); the database checks access */
 let seq=0;
@@ -150,13 +150,6 @@ function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
  const b=h("button",{type:"button",class:"pri",onclick:async()=>{try{await navigator.clipboard.writeText(t.value);b.textContent="Copied"}catch{t.select();b.textContent="Selected, copy it now"}}},"Copy text");
  sheet("Send to the group",[h("div",{class:"mute"},"Paste into WhatsApp, Messenger or email. Nobody else needs the app."),t,b])}
 
-function editRate(){const pick=curPick("gc2","EUR"),sel=pick.sel,r=h("input",{id:"gr",inputmode:"decimal"}),lab=h("span");
- const fill=()=>{lab.textContent=`PLN per 1 ${sel.value}`;r.value=sel.value==="PLN"?"1":String(S.fx[sel.value]??"")};sel.addEventListener("change",fill);fill();
- sheet("Exchange rates",[h("div",{class:"row"},h("div",{class:"grow"},field("Currency",sel)),pick.star),h("label",{},lab,r),h("div",{class:"mute"},"Rates come from NBP (the Polish central bank) and refresh by themselves. Anything you type here is kept until the next refresh. It is used for new expenses and payments; saved ones keep their own rates.")],()=>{
-  const c=sel.value;if(c==="PLN")return"PLN is the reference currency, its rate is always 1.";
-  const n=parse(r.value);if(!(n>0))return"Enter a number above zero.";
-  S.fx={...S.fx,[c]:n};if(!S.edited.includes(c))S.edited.push(c);msg="";save()})}
-
 const TINT=["#2a1810","#F3E6D3","#6B4A3B","#F7C7A5","#8f3f17"];
 function paidBar(g){const p=g.members.map((m,i)=>({n:m.name,c:TINT[i%TINT.length],v:g.items.filter(e=>e.type==="exp"&&e.payer===m.id).reduce((a,e)=>a+convert(e.amount,e.cur,g.base,fxOf(e)),0)})).filter(x=>x.v>0);
  if(!p.length)return null;
@@ -172,7 +165,7 @@ function actRows(g){const list=shown(g);
 
 function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&ae.id==="sq"?[ae.selectionStart,ae.selectionEnd]:null;
  app.className="";
- const foot=h("div",{class:"mute"},h("button",{onclick:editRate},`1 EUR = ${S.fx.EUR} PLN`),` ${S.rateDate}${S.edited.length?", edited by you":""}. `,h("span",{role:"status"},msg));
+ const foot=h("div",{class:"mute",role:"status"},msg);
  if(!me){app.replaceChildren(loginView(foot));return}
  if(!g){app.replaceChildren(h("div",{class:"hero"},h("div",{class:"big"},"Splitpot"),h("div",{},"Split costs in any currency. Shared with the people you invite.")),
   ...(S.groups.length?[h("h2",{},"Your groups")]:[h("div",{class:"card"},"No groups yet. Create one and add people by name.")]),
