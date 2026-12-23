@@ -1,6 +1,8 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const{conv,parse,allot}=require("../money.js");
+const{convert,parse,allot}=require("../money.js");
+/* the original EUR/PLN pair as a single rate (PLN per EUR): behaviour must not change */
+const conv=(c,from,to,rate)=>convert(c,from,to,{EUR:rate,PLN:1});
 
 const sum=o=>Object.values(o).reduce((a,b)=>a+b,0);
 /* small seeded generator so a failure can be reproduced */

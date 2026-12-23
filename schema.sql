@@ -3,7 +3,7 @@
 create table groups (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  base text not null check (base in ('EUR','PLN')),
+  base text not null check (base ~ '^[A-Z]{3}$'),
   members jsonb not null default '[]'
 );
 create table access (

@@ -1,11 +1,12 @@
 # Splitpot
 
-Shared expense splitting in EUR and PLN. Static site (GitHub Pages) + Supabase.
+Shared expense splitting in about 30 currencies. Static site (GitHub Pages) + Supabase.
 
 ## Setup
 
 1. **Supabase project**: create one at supabase.com (free tier), in an EU region.
 2. **Database**: SQL Editor > New query, paste `schema.sql`, Run.
+   Already running an older version? Run the files in `migrations/` instead, in date order.
 3. **Keys**: copy the Project URL and the *publishable* key into `config.js`.
 4. **GitHub**: create a public repository, upload all these files.
    Then Settings > Pages > Deploy from a branch > `main`, `/ (root)`.
@@ -33,7 +34,8 @@ person's email, and send them the site link.
 
 ## Features
 
-- Equal, exact, percentage and share-based splits, in EUR and PLN.
+- Equal, exact, percentage and share-based splits.
+- About 30 currencies with daily NBP rates (fetched automatically). Star the ones you use most and they sit on top of every currency list (saved on that device). Any pair converts through PLN, and each expense keeps the rates it was saved with.
 - Optional category and note on each expense.
 - Search the activity list and filter it by category.
 - **Export CSV** downloads the rows currently shown (respects search and filter).
