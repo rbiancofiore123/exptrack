@@ -36,6 +36,28 @@ function allot(total,w){const sum=Object.values(w).reduce((a,b)=>a+b,0);const ou
 function balances(g){const b={};g.members.forEach(m=>b[m.id]=0);for(const e of g.items){const t=conv(e.amount,e.cur,g.base,e.rate);if(e.type==="pay"){b[e.payer]+=t;b[e.to]-=t;continue}b[e.payer]+=t;const p=allot(t,e.w);for(const k in p)b[k]-=p[k]}return b}
 function simplify(b){const d=[],c=[];for(const k in b){if(b[k]<0)d.push([k,-b[k]]);if(b[k]>0)c.push([k,b[k]])}d.sort((a,b)=>b[1]-a[1]);c.sort((a,b)=>b[1]-a[1]);const r=[];let i=0,j=0;while(i<d.length&&j<c.length){const x=Math.min(d[i][1],c[j][1]);r.push({from:d[i][0],to:c[j][0],c:x});d[i][1]-=x;c[j][1]-=x;if(!d[i][1])i++;if(!c[j][1])j++}return r}
 
+/* categories and the activity filter (view state only, not saved) */
+const CATS=[["","No category"],["food","Food & drink"],["groceries","Groceries"],["transport","Transport"],["lodging","Lodging"],["fun","Activities"],["shopping","Shopping"],["bills","Bills"],["other","Other"]];
+const catName=c=>CATS.find(x=>x[0]===c)?.[1]||"";
+const Q={q:"",cat:"",gid:null};
+/* newest first, narrowed by the search text and category */
+function shown(g){const q=Q.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ return [...g.items].reverse().sort((a,b)=>b.date.localeCompare(a.date)||(b.t||0)-(a.t||0)).filter(e=>{
+  if(Q.cat&&(e.type==="pay"||e.cat!==Q.cat))return false;
+  const hay=(e.type==="pay"?["payment",name(g,e.payer),name(g,e.to),e.date]:[e.desc,e.note,catName(e.cat),name(g,e.payer),...Object.keys(e.w).map(k=>name(g,k)),e.date]).join(" ").toLowerCase();
+  return q.every(t=>hay.includes(t))})}
+const csvCell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s))s="'"+s;return/[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
+function exportCsv(g){const list=shown(g).reverse();if(!list.length){msg="Nothing to export.";render();return}
+ const rows=[["Date","Type","Description","Category","Note","Amount","Currency","Paid by","Split between","Rate (PLN per EUR)","Amount in "+g.base]];
+ for(const e of list){const base=(conv(e.amount,e.cur,g.base,e.rate)/100).toFixed(2);
+  rows.push(e.type==="pay"
+   ?[e.date,"Payment","","","",((e.paid??e.amount)/100).toFixed(2),e.paidCur||e.cur,name(g,e.payer),name(g,e.to),e.rate,base]
+   :[e.date,"Expense",e.desc,catName(e.cat),e.note||"",(e.amount/100).toFixed(2),e.cur,name(g,e.payer),Object.keys(e.w).map(k=>name(g,k)).join("; "),e.rate,base])}
+ const blob=new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const slug=g.name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"splitpot";
+ const a=h("a",{href:URL.createObjectURL(blob),download:`${slug}-${new Date().toISOString().slice(0,10)}.csv`});
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);msg=""; render()}
+
 const dlg=$("#dlg");
 function sheet(title,body,onOk,okText="Save"){const err=h("div",{class:"neg",role:"alert"});
  dlg.replaceChildren(h("form",{onsubmit:ev=>{ev.preventDefault();const m=onOk();if(m)err.textContent=m;else dlg.close()}},h("h1",{},title),body,err,h("div",{class:"row"},h("span",{class:"grow"}),h("button",{type:"button",onclick:()=>dlg.close()},onOk?"Cancel":"Close"),onOk&&h("button",{class:"pri"},okText))));
@@ -52,18 +74,18 @@ function invite(g){const i=h("input",{id:"iv",type:"email",placeholder:"name@exa
   write(db.from("access").upsert({group_id:g.id,email},{onConflict:"group_id,email",ignoreDuplicates:true}))},"Give access")}
 
 function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0].id,w:Object.fromEntries(g.members.map(m=>[m.id,1])),raw:{},date:new Date().toISOString().slice(0,10),rate:S.rate};
- const desc=h("input",{id:"ed",value:e.desc||"",placeholder:"Groceries"}),amt=h("input",{id:"ea",inputmode:"decimal",value:old?(e.amount/100).toFixed(2):"",placeholder:"0.00"}),cur=select("ec",[["EUR","EUR"],["PLN","PLN"]],e.cur),payer=select("ep",g.members.map(m=>[m.id,m.name]),e.payer),mode=select("em",[["equal","Equally"],["exact","Exact amounts"],["percent","Percentages"],["shares","Shares"]],e.mode),date=h("input",{id:"edt",type:"date",value:e.date}),rate=h("input",{id:"er",inputmode:"decimal",value:e.rate});
+ const desc=h("input",{id:"ed",value:e.desc||"",placeholder:"Groceries"}),amt=h("input",{id:"ea",inputmode:"decimal",value:old?(e.amount/100).toFixed(2):"",placeholder:"0.00"}),cur=select("ec",[["EUR","EUR"],["PLN","PLN"]],e.cur),payer=select("ep",g.members.map(m=>[m.id,m.name]),e.payer),mode=select("em",[["equal","Equally"],["exact","Exact amounts"],["percent","Percentages"],["shares","Shares"]],e.mode),date=h("input",{id:"edt",type:"date",value:e.date}),cat=select("ecat",CATS,e.cat||""),note=h("input",{id:"en",value:e.note||"",placeholder:"Optional",maxlength:200}),rate=h("input",{id:"er",inputmode:"decimal",value:e.rate});
  const box=h("div",{style:"display:grid;gap:8px"});let rows=[];
  const draw=()=>{const md=mode.value;rows=g.members.map(m=>{const on=h("input",{type:"checkbox",id:"c"+m.id,checked:m.id in e.w});const v=h("input",{class:"v",inputmode:"decimal",id:"v"+m.id,"aria-label":m.name,value:md===e.mode?(e.raw[m.id]??""):md==="shares"?"1":""});return{m,on,v,el:h("div",{class:"part"},md==="equal"&&on,h("label",{class:"grow",for:(md==="equal"?"c":"v")+m.id},m.name),md!=="equal"&&v)}});box.replaceChildren(...rows.map(r=>r.el))};
  mode.onchange=draw;draw();
- sheet(old?"Edit expense":"Add expense",[field("What for",desc),h("div",{class:"row"},h("div",{class:"grow"},field("Amount",amt)),field("Currency",cur)),field("Paid by",payer),field("Split",mode),box,h("div",{class:"mute"},"Equally: untick anyone who is not part of it."),field("Date",date),field("Rate, PLN per 1 EUR",rate),old&&twoTap("Delete expense",()=>{dlg.close();delItem(g,old.id)})],()=>{
+ sheet(old?"Edit expense":"Add expense",[field("What for",desc),h("div",{class:"row"},h("div",{class:"grow"},field("Amount",amt)),field("Currency",cur)),field("Category",cat),field("Note",note),field("Paid by",payer),field("Split",mode),box,h("div",{class:"mute"},"Equally: untick anyone who is not part of it."),field("Date",date),field("Rate, PLN per 1 EUR",rate),old&&twoTap("Delete expense",()=>{dlg.close();delItem(g,old.id)})],()=>{
   const total=Math.round(parse(amt.value)*100),r=parse(rate.value),md=mode.value,w={},raw={};
   if(!desc.value.trim())return"Say what it was for.";if(!(total>0))return"Enter an amount above zero.";if(!(r>0))return"Enter a valid exchange rate.";
   for(const x of rows){if(md==="equal"){if(x.on.checked)w[x.m.id]=1;continue}const t=x.v.value.trim();if(!t)continue;const n=parse(t);if(!(n>=0))return"Check the value for "+x.m.name+".";if(n>0){w[x.m.id]=md==="exact"?Math.round(n*100):n;raw[x.m.id]=t}}
   const sum=Object.values(w).reduce((a,b)=>a+b,0);if(!sum)return"Include at least one person.";
   if(md==="exact"&&sum!==total)return`Amounts add up to ${fmt(sum,cur.value)}, not ${fmt(total,cur.value)}.`;
   if(md==="percent"&&Math.abs(sum-100)>0.01)return`Percentages add up to ${+sum.toFixed(2)}, not 100.`;
-  const it={id:old?old.id:uid(),type:"exp",desc:desc.value.trim(),amount:total,cur:cur.value,rate:r,payer:payer.value,mode:md,w,raw,date:date.value};
+  const it={id:old?old.id:uid(),type:"exp",desc:desc.value.trim(),cat:cat.value,note:note.value.trim(),amount:total,cur:cur.value,rate:r,payer:payer.value,mode:md,w,raw,date:date.value};
   putItem(g,it)})}
 
 function settle(g,s){const cur=select("sc",[["EUR","EUR"],["PLN","PLN"]],g.base),amt=h("input",{id:"sa",inputmode:"decimal"}),rate=S.rate;
@@ -89,7 +111,15 @@ function paidBar(g){const p=g.members.map((m,i)=>({n:m.name,c:TINT[i%TINT.length
  if(!p.length)return null;
  return h("div",{},h("div",{class:"split","aria-hidden":"true"},p.map(x=>h("i",{style:`flex:${x.v};background:${x.c}`}))),h("div",{class:"key"},p.map(x=>h("span",{},h("i",{style:"background:"+x.c}),`${x.n} paid ${fmt(x.v,g.base)}`))))}
 const day=d=>{const x=new Date(d+"T12:00");return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"numeric",month:"short"})};
-function render(){const app=$("#app"),g=G();
+/* the activity list: rebuilt alone while typing so the search box keeps focus */
+function actRows(g){const list=shown(g);
+ if(!g.items.length)return[h("div",{class:"card mute"},"No expenses yet. Add the first one below.")];
+ if(!list.length)return[h("div",{class:"card mute"},"Nothing matches your search.")];
+ return list.map(e=>e.type==="pay"
+  ?h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,e.payer)} paid ${name(g,e.to)}`,h("div",{class:"mute"},`${fmt(e.paid,e.paidCur)} on ${day(e.date)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
+  :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${catName(e.cat)?catName(e.cat)+" · ":""}${name(g,e.payer)} paid on ${day(e.date)} for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`),e.note&&h("div",{class:"mute",style:"font-style:italic"},e.note)),h("span",{class:"amt"},fmt(e.amount,e.cur))))}
+
+function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&ae.id==="sq"?[ae.selectionStart,ae.selectionEnd]:null;
  app.className="";
  const foot=h("div",{class:"mute"},h("button",{onclick:editRate},`1 EUR = ${S.rate} PLN`),h("button",{class:"on",style:"margin-left:8px",onclick:updateRate},"↻ Update rate"),` ${S.rateDate}. `,h("span",{role:"status"},msg));
  if(!me){app.replaceChildren(loginView(foot));return}
@@ -98,6 +128,8 @@ function render(){const app=$("#app"),g=G();
   h("div",{class:"list"},S.groups.map(x=>h("button",{class:"card row",style:"text-align:left",onclick:()=>{S.cur=x.id;local();render()}},h("span",{class:"grow"},h("b",{},x.name),h("div",{class:"mute"},x.members.map(m=>m.name).join(", "))),h("span",{},"›")))),
   h("button",{class:"pri",onclick:newGroup},"New group"),h("button",{onclick:()=>db.auth.signOut()},"Sign out "+me),foot);return}
  const b=balances(g),s=simplify(b),other=g.base==="EUR"?"PLN":"EUR";
+ if(Q.gid!==g.id){Q.gid=g.id;Q.q="";Q.cat=""}
+ const list=h("div",{class:"list"},actRows(g));
  const spent=g.items.filter(e=>e.type==="exp").reduce((a,e)=>a+conv(e.amount,e.cur,g.base,e.rate),0);
  app.className="two";
  app.replaceChildren(
@@ -105,10 +137,11 @@ function render(){const app=$("#app"),g=G();
   h("div",{class:"col"},h("div",{class:"hero"},h("h1",{},g.name),h("div",{class:"big"},fmt(spent,g.base)),h("div",{},`total spent, about ${fmt(conv(spent,g.base,other,S.rate),other)}`),paidBar(g)),
   h("h2",{},"Balances"),h("div",{class:"card bal",style:"display:grid;gap:12px"},g.members.map(m=>h("div",{class:"row"},h("span",{class:"av"},m.name[0].toUpperCase()),h("span",{class:"grow"},m.name),h("span",{class:"amt "+(b[m.id]>0?"pos":b[m.id]<0?"neg":"mute")},b[m.id]>0?"gets "+fmt(b[m.id],g.base):b[m.id]<0?"owes "+fmt(-b[m.id],g.base):"settled")))),
   h("h2",{},"Settle up"),h("div",{class:"list"},s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,x.from)} pays ${name(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):h("div",{class:"card mute"},"Everyone is even."))),
-  h("div",{class:"col"},h("h2",{},"Activity"),h("div",{class:"list"},g.items.length?[...g.items].reverse().sort((a,b)=>b.date.localeCompare(a.date)||(b.t||0)-(a.t||0)).map(e=>e.type==="pay"
-    ?h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,e.payer)} paid ${name(g,e.to)}`,h("div",{class:"mute"},`${fmt(e.paid,e.paidCur)} on ${day(e.date)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
-    :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${name(g,e.payer)} paid on ${day(e.date)} for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`)),h("span",{class:"amt"},fmt(e.amount,e.cur)))):h("div",{class:"card mute"},"No expenses yet. Add the first one below.")),
-  foot),h("button",{class:"pri fab",onclick:()=>expense(g)},"+ Add expense"))}
+  h("div",{class:"col"},h("div",{class:"row"},h("h2",{class:"grow"},"Activity"),g.items.length>0&&h("button",{onclick:()=>exportCsv(g)},"Export CSV")),
+   ...(g.items.length?[h("div",{class:"row"},h("input",{id:"sq",type:"search",class:"grow",placeholder:"Search expenses","aria-label":"Search expenses",value:Q.q,oninput:ev=>{Q.q=ev.target.value;list.replaceChildren(...actRows(g))}}),h("select",{id:"sf","aria-label":"Filter by category",style:"width:auto",onchange:ev=>{Q.cat=ev.target.value;list.replaceChildren(...actRows(g))}},[["","All categories"],...CATS.slice(1)].map(([v,t])=>h("option",{value:v,selected:v===Q.cat},t))))]:[]),
+   list,
+  foot),h("button",{class:"pri fab",onclick:()=>expense(g)},"+ Add expense"));
+ if(keep){const q=$("#sq");if(q){q.focus();try{q.setSelectionRange(...keep)}catch{}}}}
 function loginView(foot){const i=h("input",{id:"em",type:"email",autocomplete:"email",required:true,placeholder:"name@example.com"}),note=h("div",{class:"mute",role:"status"});
  return h("div",{style:"display:grid;gap:12px"},h("div",{class:"hero"},h("div",{class:"big"},"Splitpot"),h("div",{},"Split costs in EUR and PLN.")),
   h("form",{class:"card",style:"display:grid;gap:10px",onsubmit:async ev=>{ev.preventDefault();if(!db){note.textContent="Fill in config.js first.";return}note.textContent="Sending…";
