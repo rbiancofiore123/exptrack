@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- tab-size version of icon.svg: same two halves, bigger, no shadow or fine lines so it stays crisp at 16-32px -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#85604F"/>
+      <stop offset="1" stop-color="#523528"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7EA"/>
+      <stop offset="1" stop-color="#EBD7BD"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F7A266"/>
+      <stop offset="1" stop-color="#E27631"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M240 62A194 194 0 0 0 240 450Z" fill="url(#cream)"/>
+  <path d="M272 62A194 194 0 0 1 272 450Z" fill="url(#orange)"/>
+</svg>
