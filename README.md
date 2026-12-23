@@ -7,6 +7,8 @@ Shared expense splitting in about 30 currencies. Static site (GitHub Pages) + Su
 1. **Supabase project**: create one at supabase.com (free tier), in an EU region.
 2. **Database**: SQL Editor > New query, paste `schema.sql`, Run.
    Already running an older version? Run the files in `migrations/` instead, in date order.
+   After `2026-12-24-group-owner.sql`, check the owners with `select name, owner from groups;`
+   (existing groups get the first person with access, which is normally the creator).
 3. **Keys**: copy the Project URL and the *publishable* key into `config.js`.
 4. **GitHub**: create a public repository, upload all these files.
    Then Settings > Pages > Deploy from a branch > `main`, `/ (root)`.
@@ -28,14 +30,14 @@ person's email, and send them the site link.
 
 - Row-level security limits each signed-in user to groups listed for their email.
 - Every row carries `group_id` (the tenant id).
-- Anyone in a group can edit, invite others and delete the group.
+- Every group has an owner (its creator). Only the owner can delete the group, invite people or remove someone's access. Other members can add expenses, payments and people. The owner cannot remove their own access.
 - Anyone who finds the site can sign up and create their own groups; they cannot
   see yours.
 
 ## Features
 
 - Equal, exact, percentage and share-based splits.
-- About 30 currencies with daily NBP rates (fetched automatically). Star the ones you use most and they sit on top of every currency list (saved on that device). Any pair converts through PLN, and each expense keeps the rates it was saved with.
+- About 30 currencies with daily NBP rates (fetched automatically). Star the ones you use most and they sit on top of every currency list (saved on that device). Any pair converts through PLN, and each expense keeps the rates it was saved with. When you pick a past date, the rate field switches to the NBP rate of that day (or of the last business day before it, for weekends and holidays); a rate you typed yourself is never overwritten.
 - Optional category and note on each expense.
 - Search the activity list and filter it by category.
 - **Export CSV** downloads the rows currently shown (respects search and filter).

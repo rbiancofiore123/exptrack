@@ -28,13 +28,28 @@ async function updateRate(){rateAt=Date.now();
  catch{rateAt=0;msg=RATE_FAIL}render()}
 const rateStale=()=>Date.now()-rateAt>36e5;
 
+/* rates for a past date: the NBP table of that day, or of the last business day before it (weekends, holidays).
+   Today and later use the live rates above. Answers are cached for the session; null means NBP could not be reached. */
+const dayCache={};
+async function ratesFor(date){
+ const today=new Date().toISOString().slice(0,10);
+ if(date>=today)return{fx:S.fx,day:null};
+ if(dayCache[date])return dayCache[date];
+ const rg=rateRange(date,today);if(!rg)return null;
+ try{const res=await fetch(`https://api.nbp.pl/api/exchangerates/tables/a/${rg[0]}/${rg[1]}/?format=json`);if(!res.ok)throw 0;
+  const t=lastTable(await res.json(),date);if(!t)throw 0;
+  return dayCache[date]={fx:fxFromTable(t),day:t.effectiveDate}}
+ catch{return null}}
+
 /* data: every row carries group_id (the tenant id); the database checks access */
 let seq=0;
 async function load(){const n=++seq;
- const[g,e]=await Promise.all([db.from("groups").select("*").order("name"),db.from("expenses").select("*")]);
+ const[g,e,a]=await Promise.all([db.from("groups").select("*").order("name"),db.from("expenses").select("*"),db.from("access").select("*")]);
  if(n!==seq||!me)return;
- if(g.error||e.error){msg="Couldn't load: "+(g.error||e.error).message;render();return}
- S.groups=g.data.map(x=>({...x,items:e.data.filter(r=>r.group_id===x.id).map(r=>r.data)}));render()}
+ if(g.error||e.error||a.error){msg="Couldn't load: "+(g.error||e.error||a.error).message;render();return}
+ S.groups=g.data.map(x=>({...x,items:e.data.filter(r=>r.group_id===x.id).map(r=>r.data),emails:a.data.filter(r=>r.group_id===x.id).map(r=>r.email).sort()}));render()}
+/* the owner is set by the database (groups.owner). Until the owner migration is run there is no owner column, and everyone keeps full rights as before. */
+const isOwner=g=>!g.owner||g.owner===me.toLowerCase();
 async function write(q){const{error}=await q;msg=error?"Not saved: "+error.message:"";await load();render()}
 const fresh=g=>S.groups.find(x=>x.id===g.id);
 function putItem(g,it){const old=fresh(g)?.items.find(x=>x.id===it.id);write(db.from("expenses").upsert({group_id:g.id,id:it.id,data:{...it,t:old?.t??Date.now()}}))}
@@ -52,7 +67,7 @@ const delGroup=g=>{S.cur=null;local();write(db.from("groups").delete().eq("id",g
 const G=()=>S.groups.find(g=>g.id===S.cur);
 const name=(g,id)=>g.members.find(m=>m.id===id)?.name||"?";
 const fmt=(c,cur)=>new Intl.NumberFormat("en-GB",{style:"currency",currency:cur}).format(c/100);
-/* convert, fxOf, parse, allot, balances and simplify live in money.js (loaded first) */
+/* convert, fxOf, validDay, rateRange, lastTable, fxFromTable, parse, allot, balances and simplify live in money.js (loaded first) */
 const otherCur=g=>g.base==="PLN"?"EUR":"PLN";
 const approx=(c,g)=>{const o=otherCur(g);return S.fx[g.base]>0&&S.fx[o]>0?fmt(convert(c,g.base,o,S.fx),o):null};
 
@@ -101,7 +116,10 @@ function newGroup(){const n=h("input",{id:"gn",placeholder:"Trip to Kraków"}),p
  sheet("New group",[field("Group name",n),field("People, separated by commas",p),h("div",{class:"row"},h("div",{class:"grow"},field("Balances are kept in",c)),pick.star)],()=>{const names=[...new Set(p.value.split(",").map(s=>s.trim()).filter(Boolean))];if(!n.value.trim())return"Give the group a name.";if(names.length<2)return"Add at least two different people.";
   db.rpc("create_group",{p_name:n.value.trim(),p_base:c.value,p_members:names.map(x=>({id:uid(),name:x}))}).then(async({data,error})=>{if(error)msg="Not saved: "+error.message;else{S.cur=data;local();await load()}render()})},"Create")}
 function invite(g){const i=h("input",{id:"iv",type:"email",placeholder:"name@example.com"});
- sheet("Invite to this group",[field("Their email",i),h("div",{class:"mute"},"Then send them the link to this site. They sign in with that email and see only the groups they were invited to.")],()=>{const email=i.value.trim().toLowerCase();if(!email.includes("@"))return"Enter an email address.";
+ const who=(g.emails||[]).map(em=>h("div",{class:"row"},h("span",{class:"grow"},em,em===g.owner&&h("span",{class:"mute"}," · owner")),
+  g.owner&&em!==g.owner&&twoTap("Remove",async()=>{await write(db.from("access").delete().match({group_id:g.id,email:em}));invite(fresh(g)||g)})));
+ sheet("Invite to this group",[field("Their email",i),h("div",{class:"mute"},"Then send them the link to this site. They sign in with that email and see only the groups they were invited to."),
+  who.length>0&&h("h2",{},"Who has access"),...who],()=>{const email=i.value.trim().toLowerCase();if(!email.includes("@"))return"Enter an email address.";
   write(db.from("access").upsert({group_id:g.id,email},{onConflict:"group_id,email",ignoreDuplicates:true}))},"Give access")}
 
 function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0].id,w:Object.fromEntries(g.members.map(m=>[m.id,1])),raw:{},date:new Date().toISOString().slice(0,10)};
@@ -111,21 +129,33 @@ function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0]
  mode.onchange=draw;draw();
  /* one rate field: how many group-currency units one unit of the expense currency is worth.
     Saved expenses keep their own rates; an untouched field leaves them exactly as they were. */
- const rateLab=h("span"),rateBox=h("label",{},rateLab,rate);let shownRate="";
+ const rateLab=h("span"),rateNote=h("div",{class:"mute"}),rateBox=h("label",{},rateLab,rate,rateNote);let shownRate="",shownFx=null,shownFrom="table";
  const ratioOf=(fx,c)=>fx[c]>0&&fx[g.base]>0?fx[c]/fx[g.base]:NaN;
+ /* the field starts from the saved rates of an existing expense; once the date changes it follows that day's NBP table */
+ let tableFx=S.fx,tableDay=null,tableMsg="",useOld=!!old,rseq=0;
+ const noteText=()=>tableMsg||(tableDay?(tableDay===date.value?`NBP rate of ${day(tableDay)}.`:`NBP rate of ${day(tableDay)}, the last business day before ${day(date.value)}.`):"");
  const fillRate=()=>{const c=cur.value;if(c===g.base){rateBox.style.display="none";return}
   rateBox.style.display="";rateLab.textContent=`Rate: 1 ${c} = ? ${g.base}`;
-  const r=old&&c===old.cur&&ratioOf(fxOf(old),c)>0?ratioOf(fxOf(old),c):ratioOf(S.fx,c);
-  shownRate=Number.isFinite(r)?String(+r.toPrecision(6)):"";rate.value=shownRate};
+  const fromOld=useOld&&c===old.cur&&ratioOf(fxOf(old),c)>0;
+  shownFrom=fromOld?"old":"table";shownFx=fromOld?fxOf(old):tableFx;
+  const r=ratioOf(shownFx,c);shownRate=Number.isFinite(r)?String(+r.toPrecision(6)):"";rate.value=shownRate;
+  rateNote.textContent=fromOld?"":noteText()};
  cur.addEventListener("change",fillRate);fillRate();
+ date.addEventListener("change",async()=>{const d=date.value,n=++rseq;if(!validDay(d))return;
+  useOld=false;const typed=rate.value.trim()!==shownRate;/* a rate you typed yourself is never overwritten */
+  rateNote.textContent="Looking up the rate…";
+  const r=await ratesFor(d);if(n!==rseq||!dlg.open)return;
+  if(r){tableFx=r.fx;tableDay=r.day;tableMsg=""}else{tableFx=S.fx;tableDay=null;tableMsg="Couldn't get the rate for that day, using the latest one."}
+  if(typed)rateNote.textContent="Keeping the rate you typed.";else fillRate()});
  sheet(old?"Edit expense":"Add expense",[field("What for",desc),h("div",{style:"display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto;gap:8px;align-items:end"},field("Amount",amt),field("Currency",cur),pick.star),field("Category",cat),field("Note",note),field("Paid by",payer),field("Split",mode),box,h("div",{class:"mute"},"Equally: untick anyone who is not part of it."),field("Date",date),rateBox,old&&twoTap("Delete expense",()=>{dlg.close();delItem(g,old.id)})],()=>{
   const total=Math.round(parse(amt.value)*100),c=cur.value,md=mode.value,w={},raw={};
   if(!desc.value.trim())return"Say what it was for.";if(!(total>0))return"Enter an amount above zero.";
   let fx;
+  const untouched=rate.value.trim()===shownRate;
   if(c===g.base)fx=old?fxOf(old):{PLN:1,[c]:S.fx[c]};
-  else if(old&&old.cur===c&&rate.value.trim()===shownRate&&ratioOf(fxOf(old),c)>0)fx=fxOf(old);
-  else if(rate.value.trim()===shownRate&&!(old&&old.cur===c)&&S.fx[c]>0&&S.fx[g.base]>0)fx={PLN:1,[g.base]:S.fx[g.base],[c]:S.fx[c]};
-  else{const r=parse(rate.value);if(!(r>0)||!(S.fx[g.base]>0))return"Enter a valid exchange rate.";fx={PLN:1,[g.base]:S.fx[g.base],[c]:+(r*S.fx[g.base]).toPrecision(8)}}
+  else if(untouched&&shownFrom==="old")fx=fxOf(old);
+  else if(untouched&&shownFx&&shownFx[c]>0&&shownFx[g.base]>0)fx={PLN:1,[g.base]:shownFx[g.base],[c]:shownFx[c]};
+  else{const r=parse(rate.value);if(!(r>0)||!(tableFx[g.base]>0))return"Enter a valid exchange rate.";fx={PLN:1,[g.base]:tableFx[g.base],[c]:+(r*tableFx[g.base]).toPrecision(8)}}
   for(const x of rows){if(md==="equal"){if(x.on.checked)w[x.m.id]=1;continue}const t=x.v.value.trim();if(!t)continue;const n=parse(t);if(!(n>=0))return"Check the value for "+x.m.name+".";if(n>0){w[x.m.id]=md==="exact"?Math.round(n*100):n;raw[x.m.id]=t}}
   const sum=Object.values(w).reduce((a,b)=>a+b,0);if(!sum)return"Include at least one person.";
   if(md==="exact"&&sum!==total)return`Amounts add up to ${fmt(sum,cur.value)}, not ${fmt(total,cur.value)}.`;
@@ -142,7 +172,7 @@ function settle(g,s){const pick=curPick("sc",g.base),cur=pick.sel,amt=h("input",
   putItem(g,{id:uid(),type:"pay",payer:s.from,to:s.to,amount:full?s.c:convert(c,cur.value,g.base,fx),cur:g.base,fx:{PLN:1,[g.base]:fx[g.base],[cur.value]:fx[cur.value]},paid:c,paidCur:cur.value,date:new Date().toISOString().slice(0,10)})},"Record payment")}
 
 function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
- sheet("People",[h("div",{},g.members.map(m=>m.name).join(", ")),field("Add a person",n),twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)})],()=>{const v=n.value.trim();if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
+ sheet("People",[h("div",{},g.members.map(m=>m.name).join(", ")),field("Add a person",n),isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`)],()=>{const v=n.value.trim();if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
 
 function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
  if(!s.length)lines.push("All settled up.");else{lines.push("Who pays whom:");s.forEach(x=>lines.push(`• ${name(g,x.from)} → ${name(g,x.to)}: ${fmt(x.c,g.base)}${approx(x.c,g)?` (about ${approx(x.c,g)})`:""}`))}
@@ -177,7 +207,7 @@ function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&a
  const spent=g.items.filter(e=>e.type==="exp").reduce((a,e)=>a+convert(e.amount,e.cur,g.base,fxOf(e)),0);
  app.className="two";
  app.replaceChildren(
-  h("div",{class:"row bar"},h("button",{onclick:()=>{S.cur=null;local();render()}},"‹ Groups"),h("span",{class:"grow"}),h("button",{onclick:()=>people(g)},"People"),h("button",{onclick:()=>summary(g)},"Summary"),h("button",{class:"on",onclick:()=>invite(g)},"Invite")),
+  h("div",{class:"row bar"},h("button",{onclick:()=>{S.cur=null;local();render()}},"‹ Groups"),h("span",{class:"grow"}),h("button",{onclick:()=>people(g)},"People"),h("button",{onclick:()=>summary(g)},"Summary"),isOwner(g)&&h("button",{class:"on",onclick:()=>invite(g)},"Invite")),
   h("div",{class:"col"},h("div",{class:"hero"},h("h1",{},g.name),h("div",{class:"big"},fmt(spent,g.base)),h("div",{},approx(spent,g)?`total spent, about ${approx(spent,g)}`:"total spent"),paidBar(g)),
   h("h2",{},"Balances"),h("div",{class:"card bal",style:"display:grid;gap:12px"},g.members.map(m=>h("div",{class:"row"},h("span",{class:"av"},m.name[0].toUpperCase()),h("span",{class:"grow"},m.name),h("span",{class:"amt "+(b[m.id]>0?"pos":b[m.id]<0?"neg":"mute")},b[m.id]>0?"gets "+fmt(b[m.id],g.base):b[m.id]<0?"owes "+fmt(-b[m.id],g.base):"settled")))),
   h("h2",{},"Settle up"),h("div",{class:"list"},s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,x.from)} pays ${name(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):h("div",{class:"card mute"},"Everyone is even."))),
