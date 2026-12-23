@@ -32,7 +32,7 @@ test("parse: accepts dot and comma decimals and trims spaces",()=>{
  assert.equal(parse(7),7);
 });
 test("parse: rejects text, Infinity and NaN",()=>{
- for(const v of ["abc","1,2,3","Infinity","NaN"])assert.ok(Number.isNaN(parse(v)),`parse(${JSON.stringify(v)})`);
+ for(const v of ["abc","1,2,3","Infinity","NaN","","   ",null,undefined])assert.ok(Number.isNaN(parse(v)),`parse(${JSON.stringify(v)})`);
 });
 
 test("allot: even split",()=>{

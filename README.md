@@ -56,6 +56,15 @@ is nothing to install (Node 20 or newer):
 npm test
 ```
 
+**Browser safeguards in `index.html`.** The Supabase script is pinned with a subresource-integrity hash, and a
+Content-Security-Policy limits what the page may load and contact (this site, jsDelivr, Google Fonts, your
+Supabase project and `api.nbp.pl`). Two things to remember:
+
+- If you change the `supabase-js` version in the script tag, also update its `integrity` hash, or the browser
+  will refuse the script and the app will not sign anyone in. To get the hash:
+  `curl -s <script url> | openssl dgst -sha384 -binary | openssl base64 -A` and prefix it with `sha384-`.
+- If you move to another Supabase project, the policy already allows any `*.supabase.co` address.
+
 GitHub Actions runs the same tests on every push and pull request
 (`.github/workflows/test.yml`). The site itself still needs no build step.
 

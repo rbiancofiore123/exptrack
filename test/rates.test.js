@@ -1,6 +1,20 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const{validDay,rateRange,lastTable,fxFromTable}=require("../money.js");
+const{localDay,validDay,rateRange,lastTable,fxFromTable}=require("../money.js");
+
+/* dates are built from local parts, so these hold in any time zone the tests run in */
+test("localDay: the local calendar day, zero-padded",()=>{
+ assert.equal(localDay(new Date(2026,0,5,10,0)),"2026-01-05");
+ assert.equal(localDay(new Date(2026,11,31,23,59,59)),"2026-12-31");
+ assert.equal(localDay(new Date(2028,1,29,12,0)),"2028-02-29");
+});
+test("localDay: just after local midnight is the new day, not yesterday (the UTC bug)",()=>{
+ assert.equal(localDay(new Date(2026,11,24,0,30)),"2026-12-24");
+ assert.equal(localDay(new Date(2027,0,1,0,0,1)),"2027-01-01");
+});
+test("localDay: defaults to now and is always a valid day",()=>{
+ assert.ok(validDay(localDay()));
+});
 
 test("validDay: accepts real dates only",()=>{
  for(const d of ["2026-12-23","2028-02-29","2026-01-01"])assert.ok(validDay(d),d);

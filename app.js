@@ -3,17 +3,19 @@ const $=s=>document.querySelector(s);
 function h(tag,attrs={},...kids){const e=document.createElement(tag);
  /* inputs never offer saved entries or autocorrect, unless asked (the sign-in email keeps its own autocomplete) */
  if(tag==="input"){e.setAttribute("autocomplete","off");e.setAttribute("autocorrect","off");e.setAttribute("autocapitalize","off");e.spellcheck=false}
- for(const[k,v]of Object.entries(attrs)){if(k.startsWith("on"))e[k]=v;else if(v!==false&&v!=null)e.setAttribute(k,v===true?"":v)}e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
-const uid=()=>Math.random().toString(36).slice(2,10);
+ for(const[k,v]of Object.entries(attrs)){if(k.startsWith("on"))e[k]=v;else if(v!==false&&v!==null&&v!==undefined)e.setAttribute(k,v===true?"":v)}e.append(...kids.flat().filter(k=>k!==null&&k!==undefined&&k!==false));return e}
+/* ids of expenses and people. Saving an expense is an upsert, so two equal ids would silently overwrite each other:
+   use the browser's cryptographic generator (secure contexts, i.e. https) and fall back to Math.random elsewhere */
+const uid=()=>typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID().slice(0,18):Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
 /* fx = PLN per 1 unit of each currency (from NBP table A). favs stay on this device. */
-let S={groups:[],fx:{EUR:DEF_RATE,PLN:1},favs:["EUR","PLN"],rateDate:"18 Dec 2026 (ECB)",cur:null},me="",msg="",db=null;
+const S={groups:[],fx:{EUR:DEF_RATE,PLN:1},favs:["EUR","PLN"],rateDate:"18 Dec 2026 (ECB)",cur:null};
+let me="",msg="",db=null;
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch{}
 /* older saves kept a single PLN-per-EUR rate in S.rate */
 if(S.rate>0)S.fx={...S.fx,EUR:S.rate};delete S.rate;
 if(!S.fx||typeof S.fx!=="object"||!(S.fx.EUR>0))S.fx={EUR:DEF_RATE};S.fx.PLN=1;
 if(!Array.isArray(S.favs))S.favs=["EUR","PLN"];delete S.edited;
 const local=()=>{try{localStorage.setItem(KEY,JSON.stringify({fx:S.fx,favs:S.favs,rateDate:S.rateDate,cur:S.cur}))}catch{}};
-const save=()=>{local();render()};
 
 /* official NBP average rate (table A), no key needed */
 /* the whole table (about 30 currencies) is fetched on page load and when you come back to the app
@@ -32,7 +34,7 @@ const rateStale=()=>Date.now()-rateAt>36e5;
    Today and later use the live rates above. Answers are cached for the session; null means NBP could not be reached. */
 const dayCache={};
 async function ratesFor(date){
- const today=new Date().toISOString().slice(0,10);
+ const today=localDay();
  if(date>=today)return{fx:S.fx,day:null};
  if(dayCache[date])return dayCache[date];
  const rg=rateRange(date,today);if(!rg)return null;
@@ -70,9 +72,12 @@ function addPerson(g,m){const f=fresh(g);if(f)write(db.from("groups").update({me
 const delGroup=g=>{S.cur=null;local();write(db.from("groups").delete().eq("id",g.id))};
 
 const G=()=>S.groups.find(g=>g.id===S.cur);
-const name=(g,id)=>g.members.find(m=>m.id===id)?.name||"?";
-const fmt=(c,cur)=>new Intl.NumberFormat("en-GB",{style:"currency",currency:cur}).format(c/100);
-/* convert, fxOf, validDay, rateRange, lastTable, fxFromTable, parse, allot, balances and simplify live in money.js (loaded first) */
+const nameOf=(g,id)=>g.members.find(m=>m.id===id)?.name||"?";
+/* money text. Formatters are cached per currency, and a bad currency code (data comes from the database)
+   falls back to plain text instead of throwing and blanking the whole page */
+const nf={};
+const fmt=(c,cur)=>{try{return(nf[cur]??=new Intl.NumberFormat("en-GB",{style:"currency",currency:cur})).format(c/100)}catch{return`${(c/100).toFixed(2)} ${cur}`}};
+/* convert, fxOf, localDay, validDay, rateRange, lastTable, fxFromTable, parse, allot, balances and simplify live in money.js (loaded first) */
 const otherCur=g=>g.base==="PLN"?"EUR":"PLN";
 const approx=(c,g)=>{const o=otherCur(g);return S.fx[g.base]>0&&S.fx[o]>0?fmt(convert(c,g.base,o,S.fx),o):null};
 
@@ -95,18 +100,18 @@ const Q={q:"",cat:"",gid:null};
 function shown(g){const q=Q.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
  return [...g.items].reverse().sort((a,b)=>b.date.localeCompare(a.date)||(b.t||0)-(a.t||0)).filter(e=>{
   if(Q.cat&&(e.type==="pay"||e.cat!==Q.cat))return false;
-  const hay=(e.type==="pay"?["payment",name(g,e.payer),name(g,e.to),e.date]:[e.desc,e.note,catName(e.cat),name(g,e.payer),...Object.keys(e.w).map(k=>name(g,k)),e.date]).join(" ").toLowerCase();
+  const hay=(e.type==="pay"?["payment",nameOf(g,e.payer),nameOf(g,e.to),e.date]:[e.desc,e.note,catName(e.cat),nameOf(g,e.payer),...Object.keys(e.w).map(k=>nameOf(g,k)),e.date]).join(" ").toLowerCase();
   return q.every(t=>hay.includes(t))})}
 const csvCell=v=>{let s=String(v??"");if(/^[=+\-@\t\r]/.test(s))s="'"+s;return/[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}
 function exportCsv(g){const list=shown(g).reverse();if(!list.length){msg="Nothing to export.";render();return}
  const rows=[["Date","Type","Description","Category","Note","Amount","Currency","Paid by","Split between","Rate (PLN per 1 unit)","Amount in "+g.base]];
  for(const e of list){const f=fxOf(e),base=(convert(e.amount,e.cur,g.base,f)/100).toFixed(2);
   rows.push(e.type==="pay"
-   ?[e.date,"Payment","","","",((e.paid??e.amount)/100).toFixed(2),e.paidCur||e.cur,name(g,e.payer),name(g,e.to),f[e.paidCur||e.cur]??"",base]
-   :[e.date,"Expense",e.desc,catName(e.cat),e.note||"",(e.amount/100).toFixed(2),e.cur,name(g,e.payer),Object.keys(e.w).map(k=>name(g,k)).join("; "),f[e.cur]??"",base])}
+   ?[e.date,"Payment","","","",((e.paid??e.amount)/100).toFixed(2),e.paidCur||e.cur,nameOf(g,e.payer),nameOf(g,e.to),f[e.paidCur||e.cur]??"",base]
+   :[e.date,"Expense",e.desc,catName(e.cat),e.note||"",(e.amount/100).toFixed(2),e.cur,nameOf(g,e.payer),Object.keys(e.w).map(k=>nameOf(g,k)).join("; "),f[e.cur]??"",base])}
  const blob=new Blob(["\ufeff"+rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
  const slug=g.name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"splitpot";
- const a=h("a",{href:URL.createObjectURL(blob),download:`${slug}-${new Date().toISOString().slice(0,10)}.csv`});
+ const a=h("a",{href:URL.createObjectURL(blob),download:`${slug}-${localDay()}.csv`});
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);msg=""; render()}
 
 const dlg=$("#dlg");
@@ -129,7 +134,7 @@ function invite(g){const i=h("input",{id:"iv",type:"email",placeholder:"name@exa
   g.owner&&who.length>1&&h("div",{class:"mute"},"Make owner hands the whole group over: you stay in it as a normal member, and only the new owner can invite, remove people or delete it. You can't leave until you've done that.")],()=>{const email=i.value.trim().toLowerCase();if(!email.includes("@"))return"Enter an email address.";
   write(db.from("access").upsert({group_id:g.id,email},{onConflict:"group_id,email",ignoreDuplicates:true}))},"Give access")}
 
-function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0].id,w:Object.fromEntries(g.members.map(m=>[m.id,1])),raw:{},date:new Date().toISOString().slice(0,10)};
+function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0].id,w:Object.fromEntries(g.members.map(m=>[m.id,1])),raw:{},date:localDay()};
  const desc=h("input",{id:"ed",value:e.desc||"",placeholder:"Groceries"}),amt=h("input",{id:"ea",inputmode:"decimal",value:old?(e.amount/100).toFixed(2):"",placeholder:"0.00"}),pick=curPick("ec",e.cur),cur=pick.sel,payer=select("ep",g.members.map(m=>[m.id,m.name]),e.payer),mode=select("em",[["equal","Equally"],["exact","Exact amounts"],["percent","Percentages"],["shares","Shares"]],e.mode),date=h("input",{id:"edt",type:"date",value:e.date}),cat=select("ecat",CATS,e.cat||""),note=h("input",{id:"en",value:e.note||"",placeholder:"Optional",maxlength:200}),rate=h("input",{id:"er",inputmode:"decimal"});
  const box=h("div",{style:"display:grid;gap:8px"});let rows=[];
  const draw=()=>{const md=mode.value;rows=g.members.map(m=>{const on=h("input",{type:"checkbox",id:"c"+m.id,checked:m.id in e.w});const v=h("input",{class:"v",inputmode:"decimal",id:"v"+m.id,"aria-label":m.name,value:md===e.mode?(e.raw[m.id]??""):md==="shares"?"1":""});return{m,on,v,el:h("div",{class:"part"},md==="equal"&&on,h("label",{class:"grow",for:(md==="equal"?"c":"v")+m.id},m.name),md!=="equal"&&v)}});box.replaceChildren(...rows.map(r=>r.el))};
@@ -173,10 +178,10 @@ function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0]
 function settle(g,s){const pick=curPick("sc",g.base),cur=pick.sel,amt=h("input",{id:"sa",inputmode:"decimal"});
  const fx=S.fx;/* rates are frozen when the sheet opens, so the payment is recorded with what you saw */
  const fill=()=>amt.value=(convert(s.c,g.base,cur.value,fx)/100).toFixed(2);cur.addEventListener("change",fill);fill();
- sheet("Settle up",[h("div",{},`${name(g,s.from)} pays ${name(g,s.to)}`),h("div",{class:"row"},h("div",{class:"grow"},field("Paid in",cur)),pick.star),field("Amount",amt)],()=>{const c=Math.round(parse(amt.value)*100);if(!(c>0))return"Enter an amount above zero.";
+ sheet("Settle up",[h("div",{},`${nameOf(g,s.from)} pays ${nameOf(g,s.to)}`),h("div",{class:"row"},h("div",{class:"grow"},field("Paid in",cur)),pick.star),field("Amount",amt)],()=>{const c=Math.round(parse(amt.value)*100);if(!(c>0))return"Enter an amount above zero.";
   if(!(fx[cur.value]>0)||!(fx[g.base]>0))return"No exchange rate for "+cur.value+" yet.";
   const full=c===convert(s.c,g.base,cur.value,fx);
-  putItem(g,{id:uid(),type:"pay",payer:s.from,to:s.to,amount:full?s.c:convert(c,cur.value,g.base,fx),cur:g.base,fx:{PLN:1,[g.base]:fx[g.base],[cur.value]:fx[cur.value]},paid:c,paidCur:cur.value,date:new Date().toISOString().slice(0,10)})},"Record payment")}
+  putItem(g,{id:uid(),type:"pay",payer:s.from,to:s.to,amount:full?s.c:convert(c,cur.value,g.base,fx),cur:g.base,fx:{PLN:1,[g.base]:fx[g.base],[cur.value]:fx[cur.value]},paid:c,paidCur:cur.value,date:localDay()})},"Record payment")}
 
 function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
  sheet("People",[h("div",{},g.members.map(m=>m.name).join(", ")),field("Add a person",n),isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`),
@@ -185,7 +190,7 @@ function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
   isOwner(g)&&g.owner&&h("div",{class:"mute"},"You are the owner. To leave, use Invite > Make owner first.")],()=>{const v=n.value.trim();if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
 
 function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
- if(!s.length)lines.push("All settled up.");else{lines.push("Who pays whom:");s.forEach(x=>lines.push(`• ${name(g,x.from)} → ${name(g,x.to)}: ${fmt(x.c,g.base)}${approx(x.c,g)?` (about ${approx(x.c,g)})`:""}`))}
+ if(!s.length)lines.push("All settled up.");else{lines.push("Who pays whom:");s.forEach(x=>lines.push(`• ${nameOf(g,x.from)} → ${nameOf(g,x.to)}: ${fmt(x.c,g.base)}${approx(x.c,g)?` (about ${approx(x.c,g)})`:""}`))}
  const t=h("textarea",{id:"sum",rows:6,readonly:true,style:"width:100%;font:13px ui-monospace,monospace;background:var(--bg);color:var(--fg)"});t.value=lines.join("\n");
  const b=h("button",{type:"button",class:"pri",onclick:async()=>{try{await navigator.clipboard.writeText(t.value);b.textContent="Copied"}catch{t.select();b.textContent="Selected, copy it now"}}},"Copy text");
  sheet("Send to the group",[h("div",{class:"mute"},"Paste into WhatsApp, Messenger or email. Nobody else needs the app."),t,b])}
@@ -200,8 +205,8 @@ function actRows(g){const list=shown(g);
  if(!g.items.length)return[h("div",{class:"card mute"},"No expenses yet. Add the first one below.")];
  if(!list.length)return[h("div",{class:"card mute"},"Nothing matches your search.")];
  return list.map(e=>e.type==="pay"
-  ?h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,e.payer)} paid ${name(g,e.to)}`,h("div",{class:"mute"},`${fmt(e.paid,e.paidCur)} on ${day(e.date)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
-  :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${catName(e.cat)?catName(e.cat)+" · ":""}${name(g,e.payer)} paid on ${day(e.date)} for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`),e.note&&h("div",{class:"mute",style:"font-style:italic"},e.note)),h("span",{class:"amt"},fmt(e.amount,e.cur))))}
+  ?h("div",{class:"card row"},h("span",{class:"grow"},`${nameOf(g,e.payer)} paid ${nameOf(g,e.to)}`,h("div",{class:"mute"},`${fmt(e.paid,e.paidCur)} on ${day(e.date)}`)),twoTap("Delete",()=>{delItem(g,e.id)}))
+  :h("button",{class:"card row",style:"text-align:left",onclick:()=>expense(g,e)},h("span",{class:"grow"},h("b",{},e.desc),h("div",{class:"mute"},`${catName(e.cat)?catName(e.cat)+" · ":""}${nameOf(g,e.payer)} paid on ${day(e.date)} for ${Object.keys(e.w).map(k=>nameOf(g,k)).join(", ")}`),e.note&&h("div",{class:"mute",style:"font-style:italic"},e.note)),h("span",{class:"amt"},fmt(e.amount,e.cur))))}
 
 function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&ae.id==="sq"?[ae.selectionStart,ae.selectionEnd]:null;
  app.className="";
@@ -220,7 +225,7 @@ function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&a
   h("div",{class:"row bar"},h("button",{onclick:()=>{S.cur=null;local();render()}},"‹ Groups"),h("span",{class:"grow"}),h("button",{onclick:()=>people(g)},"People"),h("button",{onclick:()=>summary(g)},"Summary"),isOwner(g)&&h("button",{class:"on",onclick:()=>invite(g)},"Invite")),
   h("div",{class:"col"},h("div",{class:"hero"},h("h1",{},g.name),h("div",{class:"big"},fmt(spent,g.base)),h("div",{},approx(spent,g)?`total spent, about ${approx(spent,g)}`:"total spent"),paidBar(g)),
   h("h2",{},"Balances"),h("div",{class:"card bal",style:"display:grid;gap:12px"},g.members.map(m=>h("div",{class:"row"},h("span",{class:"av"},m.name[0].toUpperCase()),h("span",{class:"grow"},m.name),h("span",{class:"amt "+(b[m.id]>0?"pos":b[m.id]<0?"neg":"mute")},b[m.id]>0?"gets "+fmt(b[m.id],g.base):b[m.id]<0?"owes "+fmt(-b[m.id],g.base):"settled")))),
-  h("h2",{},"Settle up"),h("div",{class:"list"},s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${name(g,x.from)} pays ${name(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):h("div",{class:"card mute"},"Everyone is even."))),
+  h("h2",{},"Settle up"),h("div",{class:"list"},s.length?s.map(x=>h("div",{class:"card row"},h("span",{class:"grow"},`${nameOf(g,x.from)} pays ${nameOf(g,x.to)}`,h("div",{class:"amt"},fmt(x.c,g.base))),h("button",{onclick:()=>settle(g,x)},"Settle"))):h("div",{class:"card mute"},"Everyone is even."))),
   h("div",{class:"col"},h("div",{class:"row"},h("h2",{class:"grow"},"Activity"),g.items.length>0&&h("button",{onclick:()=>exportCsv(g)},"Export CSV")),
    ...(g.items.length?[h("div",{class:"row"},h("input",{id:"sq",type:"search",class:"grow",placeholder:"Search expenses","aria-label":"Search expenses",value:Q.q,oninput:ev=>{Q.q=ev.target.value;list.replaceChildren(...actRows(g))}}),h("select",{id:"sf","aria-label":"Filter by category",style:"width:auto",onchange:ev=>{Q.cat=ev.target.value;list.replaceChildren(...actRows(g))}},[["","All categories"],...CATS.slice(1)].map(([v,t])=>h("option",{value:v,selected:v===Q.cat},t))))]:[]),
    list,
