@@ -101,8 +101,7 @@ function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
 
 function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
  if(!s.length)lines.push("All settled up.");else{lines.push("Who pays whom:");s.forEach(x=>lines.push(`• ${name(g,x.from)} → ${name(g,x.to)}: ${fmt(x.c,g.base)} (about ${fmt(conv(x.c,g.base,g.base==="EUR"?"PLN":"EUR",S.rate),g.base==="EUR"?"PLN":"EUR")})`))}
- lines.push("","Expenses:");g.items.filter(e=>e.type==="exp").forEach(e=>lines.push(`• ${e.date} ${e.desc}: ${fmt(e.amount,e.cur)}, paid by ${name(g,e.payer)}, for ${Object.keys(e.w).map(k=>name(g,k)).join(", ")}`));
- const t=h("textarea",{id:"sum",rows:12,readonly:true,style:"width:100%;font:13px ui-monospace,monospace;background:var(--bg);color:var(--fg)"});t.value=lines.join("\n");
+ const t=h("textarea",{id:"sum",rows:6,readonly:true,style:"width:100%;font:13px ui-monospace,monospace;background:var(--bg);color:var(--fg)"});t.value=lines.join("\n");
  const b=h("button",{type:"button",class:"pri",onclick:async()=>{try{await navigator.clipboard.writeText(t.value);b.textContent="Copied"}catch{t.select();b.textContent="Selected, copy it now"}}},"Copy text");
  sheet("Send to the group",[h("div",{class:"mute"},"Paste into WhatsApp, Messenger or email. Nobody else needs the app."),t,b])}
 
