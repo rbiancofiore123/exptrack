@@ -8,9 +8,15 @@ const local=()=>{try{localStorage.setItem(KEY,JSON.stringify({rate:S.rate,rateDa
 const save=()=>{local();render()};
 
 /* official NBP average rate (table A), no key needed */
-async function updateRate(){msg="Updating rate…";render();
- try{const r=(await(await fetch("https://api.nbp.pl/api/exchangerates/rates/a/eur/?format=json")).json()).rates[0];S.rate=r.mid;S.rateDate=`NBP, ${r.effectiveDate}`;msg="";local()}
- catch{msg="Couldn't reach NBP. Tap the rate to type it in."}render()}
+/* runs on page load and when you come back to the app (at most hourly; NBP publishes once a business day).
+   A rate typed by hand is kept until the next page load. */
+let rateAt=0,manualRate=false;const RATE_FAIL="Couldn't reach NBP, using the last rate. Tap the rate to type it in.";
+async function updateRate(){rateAt=Date.now();
+ try{const res=await fetch("https://api.nbp.pl/api/exchangerates/rates/a/eur/?format=json");if(!res.ok)throw 0;
+  const r=(await res.json()).rates[0];if(!(r.mid>0))throw 0;
+  S.rate=r.mid;S.rateDate=`NBP, ${r.effectiveDate}`;manualRate=false;if(msg===RATE_FAIL)msg="";local()}
+ catch{rateAt=0;msg=RATE_FAIL}render()}
+const rateStale=()=>!manualRate&&Date.now()-rateAt>36e5;
 
 /* data: every row carries group_id (the tenant id); the database checks access */
 let seq=0;
@@ -105,7 +111,7 @@ function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
  const b=h("button",{type:"button",class:"pri",onclick:async()=>{try{await navigator.clipboard.writeText(t.value);b.textContent="Copied"}catch{t.select();b.textContent="Selected, copy it now"}}},"Copy text");
  sheet("Send to the group",[h("div",{class:"mute"},"Paste into WhatsApp, Messenger or email. Nobody else needs the app."),t,b])}
 
-function editRate(){const r=h("input",{id:"gr",inputmode:"decimal",value:S.rate});sheet("Exchange rate",[field("PLN per 1 EUR",r),h("div",{class:"mute"},"Used for new expenses and payments. Saved expenses keep their own rate.")],()=>{const n=parse(r.value);if(!(n>0))return"Enter a number above zero.";S.rate=n;S.rateDate="set by you";msg="";save()})}
+function editRate(){const r=h("input",{id:"gr",inputmode:"decimal",value:S.rate});sheet("Exchange rate",[field("PLN per 1 EUR",r),h("div",{class:"mute"},"Used for new expenses and payments. Saved expenses keep their own rate.")],()=>{const n=parse(r.value);if(!(n>0))return"Enter a number above zero.";S.rate=n;S.rateDate="set by you";manualRate=true;msg="";save()})}
 
 const TINT=["#2a1810","#F3E6D3","#6B4A3B","#F7C7A5","#8f3f17"];
 function paidBar(g){const p=g.members.map((m,i)=>({n:m.name,c:TINT[i%TINT.length],v:g.items.filter(e=>e.type==="exp"&&e.payer===m.id).reduce((a,e)=>a+conv(e.amount,e.cur,g.base,e.rate),0)})).filter(x=>x.v>0);
@@ -122,7 +128,7 @@ function actRows(g){const list=shown(g);
 
 function render(){const app=$("#app"),g=G(),ae=document.activeElement,keep=ae&&ae.id==="sq"?[ae.selectionStart,ae.selectionEnd]:null;
  app.className="";
- const foot=h("div",{class:"mute"},h("button",{onclick:editRate},`1 EUR = ${S.rate} PLN`),h("button",{class:"on",style:"margin-left:8px",onclick:updateRate},"↻ Update rate"),` ${S.rateDate}. `,h("span",{role:"status"},msg));
+ const foot=h("div",{class:"mute"},h("button",{onclick:editRate},`1 EUR = ${S.rate} PLN`),` ${S.rateDate}. `,h("span",{role:"status"},msg));
  if(!me){app.replaceChildren(loginView(foot));return}
  if(!g){app.replaceChildren(h("div",{class:"hero"},h("div",{class:"big"},"Splitpot"),h("div",{},"Split costs in EUR and PLN. Shared with the people you invite.")),
   ...(S.groups.length?[h("h2",{},"Your groups")]:[h("div",{class:"card"},"No groups yet. Create one and add people by name.")]),
@@ -149,6 +155,7 @@ function loginView(foot){const i=h("input",{id:"em",type:"email",autocomplete:"e
    const{error}=await db.auth.signInWithOtp({email:i.value.trim(),options:{emailRedirectTo:location.origin+location.pathname}});note.textContent=error?error.message:"Check your email and open the sign-in link on this device."}},
    field("Your email",i),h("button",{class:"pri"},"Email me a sign-in link"),note))}
 render();updateRate();
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&rateStale())updateRate()});
 const cfg=window.SPLITPOT;
 if(cfg&&window.supabase&&!cfg.url.includes("YOUR-")){
  db=window.supabase.createClient(cfg.url,cfg.key);
