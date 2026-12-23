@@ -31,6 +31,10 @@ person's email, and send them the site link.
 - Row-level security limits each signed-in user to groups listed for their email.
 - Every row carries `group_id` (the tenant id).
 - Every group has an owner (its creator). Only the owner can delete the group, invite people or remove someone's access. Other members can add expenses, payments and people. The owner cannot remove their own access.
+- **Handing over:** the owner taps *Invite > Make owner* next to someone who already has access. The old owner stays in the group as a normal member. Ownership only ever moves by this explicit step.
+- **Leaving:** a member can leave from *People > Leave this group*. Only their access is removed: their name, expenses and balances stay in the group, and the owner can invite them again. The owner cannot leave until they have handed the group over.
+- **If the owner has disappeared:** there is no automatic promotion (anyone could wait for the right moment). The Supabase admin fixes it in the SQL Editor:
+  `update groups set owner = 'new@email.com' where name = 'Group name';` (the new owner needs access to the group).
 - Anyone who finds the site can sign up and create their own groups; they cannot
   see yours.
 

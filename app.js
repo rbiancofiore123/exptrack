@@ -50,13 +50,18 @@ async function load(){const n=++seq;
  S.groups=g.data.map(x=>({...x,items:e.data.filter(r=>r.group_id===x.id).map(r=>r.data),emails:a.data.filter(r=>r.group_id===x.id).map(r=>r.email).sort()}));render()}
 /* the owner is set by the database (groups.owner). Until the owner migration is run there is no owner column, and everyone keeps full rights as before. */
 const isOwner=g=>!g.owner||g.owner===me.toLowerCase();
+/* the owner hands the group to someone who already has access (the database checks both); the old owner stays on as a member */
+async function makeOwner(g,email){const{error}=await db.rpc("transfer_ownership",{p_group:g.id,p_new_owner:email});
+ msg=error?"Not handed over: "+error.message:"";await load();render();if(!error)toast(`${email} is now the owner`)}
+/* a member leaves: only their own access goes. Their name and expenses stay in the group. */
+async function leaveGroup(g){S.cur=null;local();await write(db.from("access").delete().match({group_id:g.id,email:me.toLowerCase()}))}
 async function write(q){const{error}=await q;msg=error?"Not saved: "+error.message:"";await load();render()}
 const fresh=g=>S.groups.find(x=>x.id===g.id);
 function putItem(g,it){const old=fresh(g)?.items.find(x=>x.id===it.id);write(db.from("expenses").upsert({group_id:g.id,id:it.id,data:{...it,t:old?.t??Date.now()}}))}
 /* short-lived bar with an Undo button (used after deleting an expense or payment) */
 let toastTimer;
 function toast(text,undo){$(".toast")?.remove();clearTimeout(toastTimer);
- const t=h("div",{class:"toast",role:"status"},h("span",{class:"grow"},text),h("button",{onclick:()=>{t.remove();clearTimeout(toastTimer);undo()}},"Undo"));
+ const t=h("div",{class:"toast",role:"status"},h("span",{class:"grow"},text),undo&&h("button",{onclick:()=>{t.remove();clearTimeout(toastTimer);undo()}},"Undo"));
  document.body.append(t);toastTimer=setTimeout(()=>t.remove(),8000)}
 async function delItem(g,id){const it=fresh(g)?.items.find(x=>x.id===id);
  await write(db.from("expenses").delete().match({group_id:g.id,id}));
@@ -110,16 +115,18 @@ function sheet(title,body,onOk,okText="Save"){const err=h("div",{class:"neg",rol
  if(!dlg.open)dlg.showModal()}
 const field=(label,el)=>h("label",{},label,el);
 const select=(id,opts,val)=>h("select",{id},opts.map(([v,t])=>h("option",{value:v,selected:v===val},t)));
-function twoTap(text,fn){let armed=false;const b=h("button",{type:"button",class:"neg",onclick:()=>{if(armed)fn();else{armed=true;b.textContent="Tap again to delete"}}},text);return b}
+function twoTap(text,fn,again="Tap again to delete",cls="neg"){let armed=false;const b=h("button",{type:"button",class:cls,onclick:()=>{if(armed)fn();else{armed=true;b.textContent=again}}},text);return b}
 
 function newGroup(){const n=h("input",{id:"gn",placeholder:"Trip to Kraków"}),p=h("input",{id:"gp",placeholder:"Roberto, Anna, Piotr"}),pick=curPick("gc","EUR"),c=pick.sel;
  sheet("New group",[field("Group name",n),field("People, separated by commas",p),h("div",{class:"row"},h("div",{class:"grow"},field("Balances are kept in",c)),pick.star)],()=>{const names=[...new Set(p.value.split(",").map(s=>s.trim()).filter(Boolean))];if(!n.value.trim())return"Give the group a name.";if(names.length<2)return"Add at least two different people.";
   db.rpc("create_group",{p_name:n.value.trim(),p_base:c.value,p_members:names.map(x=>({id:uid(),name:x}))}).then(async({data,error})=>{if(error)msg="Not saved: "+error.message;else{S.cur=data;local();await load()}render()})},"Create")}
 function invite(g){const i=h("input",{id:"iv",type:"email",placeholder:"name@example.com"});
  const who=(g.emails||[]).map(em=>h("div",{class:"row"},h("span",{class:"grow"},em,em===g.owner&&h("span",{class:"mute"}," · owner")),
+  g.owner&&em!==g.owner&&twoTap("Make owner",()=>{dlg.close();makeOwner(g,em)},"Tap again to confirm","on"),
   g.owner&&em!==g.owner&&twoTap("Remove",async()=>{await write(db.from("access").delete().match({group_id:g.id,email:em}));invite(fresh(g)||g)})));
  sheet("Invite to this group",[field("Their email",i),h("div",{class:"mute"},"Then send them the link to this site. They sign in with that email and see only the groups they were invited to."),
-  who.length>0&&h("h2",{},"Who has access"),...who],()=>{const email=i.value.trim().toLowerCase();if(!email.includes("@"))return"Enter an email address.";
+  who.length>0&&h("h2",{},"Who has access"),...who,
+  g.owner&&who.length>1&&h("div",{class:"mute"},"Make owner hands the whole group over: you stay in it as a normal member, and only the new owner can invite, remove people or delete it. You can't leave until you've done that.")],()=>{const email=i.value.trim().toLowerCase();if(!email.includes("@"))return"Enter an email address.";
   write(db.from("access").upsert({group_id:g.id,email},{onConflict:"group_id,email",ignoreDuplicates:true}))},"Give access")}
 
 function expense(g,old){const e=old||{cur:g.base,mode:"equal",payer:g.members[0].id,w:Object.fromEntries(g.members.map(m=>[m.id,1])),raw:{},date:new Date().toISOString().slice(0,10)};
@@ -172,7 +179,10 @@ function settle(g,s){const pick=curPick("sc",g.base),cur=pick.sel,amt=h("input",
   putItem(g,{id:uid(),type:"pay",payer:s.from,to:s.to,amount:full?s.c:convert(c,cur.value,g.base,fx),cur:g.base,fx:{PLN:1,[g.base]:fx[g.base],[cur.value]:fx[cur.value]},paid:c,paidCur:cur.value,date:new Date().toISOString().slice(0,10)})},"Record payment")}
 
 function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
- sheet("People",[h("div",{},g.members.map(m=>m.name).join(", ")),field("Add a person",n),isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`)],()=>{const v=n.value.trim();if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
+ sheet("People",[h("div",{},g.members.map(m=>m.name).join(", ")),field("Add a person",n),isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`),
+  !isOwner(g)&&twoTap("Leave this group",()=>{dlg.close();leaveGroup(g)},"Tap again to leave"),
+  !isOwner(g)&&h("div",{class:"mute"},"Leaving removes your access. Your name and expenses stay in the group, and the owner can invite you again."),
+  isOwner(g)&&g.owner&&h("div",{class:"mute"},"You are the owner. To leave, use Invite > Make owner first.")],()=>{const v=n.value.trim();if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
 
 function summary(g){const lines=[g.name,""];const s=simplify(balances(g));
  if(!s.length)lines.push("All settled up.");else{lines.push("Who pays whom:");s.forEach(x=>lines.push(`• ${name(g,x.from)} → ${name(g,x.to)}: ${fmt(x.c,g.base)}${approx(x.c,g)?` (about ${approx(x.c,g)})`:""}`))}

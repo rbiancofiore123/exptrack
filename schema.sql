@@ -39,6 +39,21 @@ begin
   return gid;
 end $$;
 
+-- the owner hands the group to someone who already has access; the old owner stays on as a member
+create function transfer_ownership(p_group uuid, p_new_owner text) returns void
+language plpgsql security definer set search_path = public as $$
+declare me text := lower(auth.jwt() ->> 'email'); nxt text := lower(trim(p_new_owner));
+begin
+  if me is null then raise exception 'Sign in first'; end if;
+  if not exists (select 1 from groups where id = p_group and owner = me) then
+    raise exception 'Only the owner can hand over the group';
+  end if;
+  if not exists (select 1 from access where group_id = p_group and email = nxt) then
+    raise exception 'That person does not have access to this group';
+  end if;
+  update groups set owner = nxt where id = p_group;
+end $$;
+
 alter table groups enable row level security;
 alter table access enable row level security;
 alter table expenses enable row level security;
@@ -48,8 +63,12 @@ create policy groups_update on groups for update to authenticated using (is_memb
 create policy groups_delete on groups for delete to authenticated using (is_owner(id));
 create policy access_read   on access for select to authenticated using (is_member(group_id));
 create policy access_add    on access for insert to authenticated with check (is_owner(group_id));
--- the owner can remove anyone except themselves
-create policy access_remove on access for delete to authenticated using (is_owner(group_id) and email <> lower(auth.jwt() ->> 'email'));
+-- the owner can remove anyone but themselves; a member can remove only their own access (leave).
+-- the owner cannot leave: they hand the group over first
+create policy access_remove on access for delete to authenticated using (
+  (is_owner(group_id) and email <> lower(auth.jwt() ->> 'email'))
+  or (email = lower(auth.jwt() ->> 'email') and not is_owner(group_id))
+);
 create policy expenses_all  on expenses for all to authenticated using (is_member(group_id)) with check (is_member(group_id));
 
 -- Supabase hands every new table to these roles by default; start from nothing and grant only what is needed
@@ -59,8 +78,8 @@ grant select, delete on groups to authenticated;
 grant update (name, members) on groups to authenticated;
 grant select, insert, delete on access to authenticated;
 grant select, insert, update, delete on expenses to authenticated;
-revoke execute on function create_group(text,text,jsonb), is_member(uuid), is_owner(uuid) from public, anon;
-grant execute on function create_group(text,text,jsonb), is_member(uuid), is_owner(uuid) to authenticated;
+revoke execute on function create_group(text,text,jsonb), is_member(uuid), is_owner(uuid), transfer_ownership(uuid,text) from public, anon;
+grant execute on function create_group(text,text,jsonb), is_member(uuid), is_owner(uuid), transfer_ownership(uuid,text) to authenticated;
 
 -- live updates
 alter publication supabase_realtime add table groups, access, expenses;
