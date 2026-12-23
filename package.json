@@ -1,0 +1,7 @@
+{
+  "name": "splitpot",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

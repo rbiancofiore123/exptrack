@@ -31,6 +31,26 @@ person's email, and send them the site link.
 - Anyone who finds the site can sign up and create their own groups; they cannot
   see yours.
 
+## Features
+
+- Equal, exact, percentage and share-based splits, in EUR and PLN.
+- Optional category and note on each expense.
+- Search the activity list and filter it by category.
+- **Export CSV** downloads the rows currently shown (respects search and filter).
+
+## Development
+
+The money logic (`conv`, `parse`, `allot`, `balances`, `simplify`) lives in
+`money.js`, with no DOM or network. Tests use Node's built-in runner, so there
+is nothing to install (Node 20 or newer):
+
+```
+npm test
+```
+
+GitHub Actions runs the same tests on every push and pull request
+(`.github/workflows/test.yml`). The site itself still needs no build step.
+
 ## Test before real use
 
 Sign in as two different emails, check that an expense added by one shows for the
