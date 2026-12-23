@@ -1,5 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#6B4A3B"/>
-  <path d="M236 112a144 144 0 0 0 0 288z" fill="#F3E6D3"/>
-  <path d="M276 112a144 144 0 0 1 0 288z" fill="#EF8A4C"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#85604F"/>
+      <stop offset="1" stop-color="#523528"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF7EA"/>
+      <stop offset="1" stop-color="#EBD7BD"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F7A266"/>
+      <stop offset="1" stop-color="#E27631"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#1e0f08" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g filter="url(#shadow)">
+    <path d="M244 106.5A150 150 0 0 0 244 405.5Z" fill="url(#cream)"/>
+    <path d="M268 106.5A150 150 0 0 1 268 405.5Z" fill="url(#orange)"/>
+  </g>
+  <path d="M232 138.5A120 120 0 0 0 232 373.5" fill="none" stroke="#6B4A3B" stroke-opacity=".22" stroke-width="7" stroke-linecap="round"/>
+  <path d="M280 138.5A120 120 0 0 1 280 373.5" fill="none" stroke="#FFF7EA" stroke-opacity=".5" stroke-width="7" stroke-linecap="round"/>
 </svg>
