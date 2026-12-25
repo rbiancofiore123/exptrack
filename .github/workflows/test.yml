@@ -13,7 +13,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install test tools
+        run: npm install --no-audit --no-fund
       - name: Syntax check
         run: node --check app.js && node --check money.js
+      - name: Lint
+        run: npm run lint
       - name: Unit tests
-        run: node --test
+        run: npm test
+      - name: Database tests (schema.sql and every migration, in a real Postgres engine)
+        run: npm run test:db
+      - name: Install the browser for the end-to-end tests
+        run: npx playwright-core install --with-deps chromium-headless-shell
+      - name: Browser tests (the whole app, with Supabase and NBP faked)
+        run: npm run test:browser

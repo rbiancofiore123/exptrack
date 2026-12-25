@@ -6,7 +6,10 @@ Shared expense splitting in about 30 currencies. Static site (GitHub Pages) + Su
 
 1. **Supabase project**: create one at supabase.com (free tier), in an EU region.
 2. **Database**: SQL Editor > New query, paste `schema.sql`, Run.
-   Already running an older version? Run the files in `migrations/` instead, in date order.
+   Already running an older version? Run the files in `migrations/` instead, in date order (each is safe to run twice).
+   The last two add people management (`2026-12-26-people.sql`) and expense validation
+   (`2026-12-27-expense-validation.sql`). Until `2026-12-26-people.sql` is run, the People screen shows a
+   notice instead of changing anything.
    After `2026-12-24-group-owner.sql`, check the owners with `select name, owner from groups;`
    (existing groups get the first person with access, which is normally the creator).
 3. **Keys**: copy the Project URL and the *publishable* key into `config.js`.
@@ -30,7 +33,7 @@ person's email, and send them the site link.
 
 - Row-level security limits each signed-in user to groups listed for their email.
 - Every row carries `group_id` (the tenant id).
-- Every group has an owner (its creator). Only the owner can delete the group, invite people or remove someone's access. Other members can add expenses, payments and people. The owner cannot remove their own access.
+- Every group has an owner (its creator). Only the owner can delete the group, invite people or remove someone's access. Other members can add expenses, payments and people, rename or hide people, and delete people who have no expenses. The owner cannot remove their own access.
 - **Handing over:** the owner taps *Invite > Make owner* next to someone who already has access. The old owner stays in the group as a normal member. Ownership only ever moves by this explicit step.
 - **Leaving:** a member can leave from *People > Leave this group*. Only their access is removed: their name, expenses and balances stay in the group, and the owner can invite them again. The owner cannot leave until they have handed the group over.
 - **If the owner has disappeared:** there is no automatic promotion (anyone could wait for the right moment). The Supabase admin fixes it in the SQL Editor:
@@ -48,13 +51,23 @@ person's email, and send them the site link.
 
 ## Development
 
-The money logic (`conv`, `parse`, `allot`, `balances`, `simplify`) lives in
-`money.js`, with no DOM or network. Tests use Node's built-in runner, so there
-is nothing to install (Node 20 or newer):
+The money logic (`convert`, `parse`, `allot`, `balances`, `simplify`, the date helpers) lives in `money.js`, with no
+DOM or network. Install the test tools once (Node 20 or newer):
 
 ```
-npm test
+npm install
+npx playwright-core install chromium-headless-shell   # once, for the browser tests
 ```
+
+| Command | What it checks |
+|---|---|
+| `npm test` | Unit tests of the money logic (no setup needed) |
+| `npm run test:db` | `schema.sql` and every migration in a real Postgres engine (PGlite) with row-level security: fresh install, upgraded install, migrations run twice, permissions, people, expense validation, the lost-update race |
+| `npm run test:browser` | The whole app in headless Chromium with Supabase and NBP faked: sign-in, expenses, editing, undo, settle-up, currencies, people, owner and hand-over, layout and accessibility on four screen sizes, time zones, the security headers |
+| `npm run lint` | ESLint |
+| `npm run test:all` | Everything above except lint |
+
+GitHub Actions runs lint and all three test groups on every push and pull request.
 
 **Browser safeguards in `index.html`.** The Supabase script is pinned with a subresource-integrity hash, and a
 Content-Security-Policy limits what the page may load and contact (this site, jsDelivr, Google Fonts, your

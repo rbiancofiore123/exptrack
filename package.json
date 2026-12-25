@@ -2,6 +2,18 @@
   "name": "splitpot",
   "private": true,
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "test:db": "node --test e2e/db-*.test.js",
+    "test:browser": "node --test --test-concurrency=1 e2e/browser/*.test.js",
+    "test:all": "node --test --test-concurrency=1 test/*.test.js e2e/db-*.test.js e2e/browser/*.test.js",
+    "lint": "eslint app.js money.js test e2e"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@eslint/js": "^9.0.0",
+    "axe-core": "^4.10.0",
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0",
+    "playwright-core": "^1.50.0"
   }
 }
