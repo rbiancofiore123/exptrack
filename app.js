@@ -198,20 +198,22 @@ function settle(g,s){const pick=curPick("sc",g.base),cur=pick.sel,amt=h("input",
 
 function people(g){const n=h("input",{id:"pn",placeholder:"Name"});
  const reopen=async fn=>{const err=await fn();if(!err)people(fresh(g)||g);else dlg.close()};
- /* one row per person: rename in place, hide or show, delete when nothing refers to them */
- const rows=g.members.map(m=>{const used=personUsed(g,m.id),name=h("input",{value:m.name,"aria-label":"Name of "+m.name,maxlength:60,style:"min-width:0"});
-  const save=h("button",{type:"button",style:"display:none",onclick:()=>reopen(()=>renamePerson(g,m.id,name.value))},"Save name");
+ /* one block per person: the name (editable) on top, then its status on the left and its actions on the right */
+ const rows=g.members.map(m=>{const used=personUsed(g,m.id),name=h("input",{value:m.name,"aria-label":"Name of "+m.name,maxlength:60});
+  const save=h("button",{type:"button",class:"on",style:"display:none",onclick:()=>reopen(()=>renamePerson(g,m.id,name.value))},"Save name");
   name.oninput=()=>{save.style.display=name.value.trim()&&name.value.trim()!==m.name?"":"none"};
   name.onkeydown=ev=>{if(ev.key==="Enter"&&save.style.display!=="none"){ev.preventDefault();ev.stopPropagation();save.click()}};
-  return h("div",{class:"person"},h("div",{class:"row"},h("div",{class:"grow"},name),save),
-   h("div",{class:"row"},m.archived&&h("span",{class:"mute grow"},"Hidden from new expenses"),!m.archived&&h("span",{class:"grow"}),
-    h("button",{type:"button",onclick:()=>reopen(()=>hidePerson(g,m.id,!m.archived))},m.archived?"Show":"Hide"),
-    used?h("span",{class:"mute"},"Has expenses"):g.members.length>2&&twoTap("Delete",()=>reopen(()=>deletePerson(g,m.id)))))});
- sheet("People",[h("div",{class:"mute"},"Rename anyone, hide someone who is no longer part of new expenses (their past expenses stay), or delete someone who has none."),h("div",{class:"list",style:"background:none"},...rows),field("Add a person",n),
-  isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`),
-  !isOwner(g)&&twoTap("Leave this group",()=>{dlg.close();leaveGroup(g)},"Tap again to leave"),
-  !isOwner(g)&&h("div",{class:"mute"},"Leaving removes your access. Your name and expenses stay in the group, and the owner can invite you again."),
-  isOwner(g)&&g.owner&&h("div",{class:"mute"},"You are the owner. To leave, use Invite > Make owner first.")],()=>{const v=n.value.trim();
+  const status=[m.archived&&"Hidden from new expenses",used&&"Has expenses"].filter(Boolean).join(" \u00b7 ");
+  return h("div",{class:"person"},h("div",{class:"pline"},name,save),
+   h("div",{class:"pmeta"},h("span",{class:"mute"},status),
+    h("div",{class:"pact"},h("button",{type:"button",onclick:()=>reopen(()=>hidePerson(g,m.id,!m.archived))},m.archived?"Show":"Hide"),
+     !used&&g.members.length>2&&twoTap("Delete",()=>reopen(()=>deletePerson(g,m.id))))))});
+ sheet("People",[h("div",{class:"mute"},"Rename anyone, hide someone who is no longer part of new expenses (their past expenses stay), or delete someone who has none."),h("div",{class:"plist"},...rows),field("Add a person",n),
+  h("div",{class:"pgroup"},
+   isOwner(g)&&twoTap("Delete this group for everyone",()=>{dlg.close();delGroup(g)}),!isOwner(g)&&h("div",{class:"mute"},`Only the owner (${g.owner}) can delete this group or invite people.`),
+   !isOwner(g)&&twoTap("Leave this group",()=>{dlg.close();leaveGroup(g)},"Tap again to leave"),
+   !isOwner(g)&&h("div",{class:"mute"},"Leaving removes your access. Your name and expenses stay in the group, and the owner can invite you again."),
+   isOwner(g)&&g.owner&&h("div",{class:"mute"},"You are the owner. To leave, use Invite > Make owner first."))],()=>{const v=n.value.trim();
   if(!v)return"Type a name.";if(g.members.some(m=>m.name.toLowerCase()===v.toLowerCase()))return"That name is already in the group.";addPerson(g,{id:uid(),name:v})},"Add")}
 
 function summary(g){const lines=[g.name,""];const s=simplify(balances(g));

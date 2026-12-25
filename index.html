@@ -91,6 +91,17 @@ h2{font-size:18px;text-transform:none;letter-spacing:0;color:var(--fg);margin:12
 .part input[type=checkbox]::before{content:"";width:14px;height:14px;background:var(--on);clip-path:polygon(14% 44%,0 65%,50% 100%,100% 16%,80% 0,43% 62%);transform:scale(0);transition:transform .12s}
 .part input[type=checkbox]:checked{background:var(--btn);border-color:var(--btn)}
 .part input[type=checkbox]:checked::before{transform:scale(1)}
+/* People sheet: each person is one block inside a single bordered list; group-level controls sit apart below */
+.plist{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.person{display:grid;gap:8px;padding:12px}
+.person+.person{border-top:1px solid var(--line)}
+.pline{display:flex;gap:8px;align-items:center}.pline input{flex:1}
+.pmeta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-height:44px}
+.pmeta .mute{flex:1 1 auto;min-width:0}
+.pact{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.pgroup{display:grid;gap:8px;padding-top:14px;border-top:1px solid var(--line)}
+/* the sheet's Cancel / Save bar: a line and a soft fade so scrolled text does not look cut off behind it */
+dialog form>.row:last-child{border-top:1px solid var(--line);box-shadow:0 -12px 10px -8px var(--card)}
 @media(prefers-reduced-motion:reduce){.part input[type=checkbox],.part input[type=checkbox]::before{transition:none}}
 </style>
 </head>
